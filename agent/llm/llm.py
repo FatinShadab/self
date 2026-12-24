@@ -37,6 +37,10 @@ _env_key_list = _env_key_list_fn
 _is_network_error = _is_network_error_fn
 
 
+class LLMConfigurationError(RuntimeError):
+    """The provider settings are incomplete; only the operator can fix this, so retrying is useless."""
+
+
 class LLMClient:
     """Thin provider boundary; Phase 5 can replace this class without changing the loop."""
 
@@ -47,7 +51,7 @@ class LLMClient:
         ollama_keys = _env_key_list("OLLAMA_API_KEYS", "OLLAMA_API_KEY", "OLLAM_API_KEYS", "OLLAM_API_KEY")
         anthropic_keys = _env_key_list("ANTHROPIC_API_KEYS", "ANTHROPIC_API_KEY")
         if (ollama_keys or anthropic_keys) and Anthropic is None:
-            raise RuntimeError(
+            raise LLMConfigurationError(
                 "The 'anthropic' package is required to initialize LLMClient. "
                 "Install requirements via: pip install -r agent/requirements.txt"
             )
@@ -66,15 +70,15 @@ class LLMClient:
                 for key in anthropic_keys
             ]
         else:
-            raise RuntimeError(
-                "No LLM credential found. Set OLLAMA_API_KEYS or OLLAMA_API_KEY in the host-side .env file."
+            raise LLMConfigurationError(
+                "No LLM credential found. Set OLLAMA_API_KEY or ANTHROPIC_API_KEY in the host-side .env file."
             )
         configured_model = (
             _first_env("OLLAMA_MODEL", "OLLAM_MODEL") if self.provider == "ollama"
             else _first_env("ANTHROPIC_MODEL")
         ) or os.getenv("SELF_BASE_MODEL")
         if not configured_model:
-            raise RuntimeError(
+            raise LLMConfigurationError(
                 "No LLM model configured. Please set OLLAMA_MODEL, ANTHROPIC_MODEL, or SELF_BASE_MODEL in your environment."
             )
         self.base_model = configured_model

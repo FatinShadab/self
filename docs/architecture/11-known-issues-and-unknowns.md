@@ -74,6 +74,21 @@
 
 ---
 
+## 1b. Open Issues Found in the December 2026 Audit
+
+These need a design decision and were not changed:
+
+- **Plugin tests are isolated only in Python:** An audit hook blocks writes and network access. It does not hold against hostile code (`agent/plugins/dev/testing.py`).
+- **Unpinned plugins load:** An enabled plugin without a hash in `config/plugins.json` loads, and is only reported as `not_pinned`.
+- **Plugin hash has no length separators:** Different file splits could in principle give the same digest. A fix changes every pinned hash.
+- **Stop-loss acknowledgements are in memory only:** A restart asks for the review again.
+- **Proposals with the same name:** A second proposal is ignored in favour of the oldest.
+- **Eval benchmark:** A provider quota stop discards the results gathered so far (`eval/runner.py`).
+- **OpenCode under the hardened profile:** The installer cannot reach `registry.npmjs.org`, which is not on the egress allowlist, so delegation is unavailable there. Allowing it is the operator's choice.
+- **Simulated body:** After a recovered panic it stays halted for the rest of the session.
+
+---
+
 ## 2. Documentation Contradictions
 
 | Documentation Source | What the Doc Says | What the Code Actually Does | Evidence |

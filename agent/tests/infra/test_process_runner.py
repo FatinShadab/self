@@ -1,6 +1,8 @@
 """SELF test process runner module."""
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -30,6 +32,19 @@ class ProcessRunnerTests(unittest.TestCase):
         self.assertTrue(result["timed_out"])
         self.assertTrue(result["truncated"])
         self.assertLessEqual(len(result["output"]), 100)
+
+    def test_stop_file_ends_a_running_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stop = Path(temp) / "STOP"
+            threading.Timer(0.3, stop.touch).start()
+            started = time.monotonic()
+            result = run_process(
+                [sys.executable, "-c", "import time; time.sleep(20)"],
+                cwd=Path(temp), timeout=20, cap=100, stop_file=stop,
+            )
+        self.assertTrue(result["stopped"])
+        self.assertFalse(result["timed_out"])
+        self.assertLess(time.monotonic() - started, 5)
 
 
 if __name__ == "__main__":

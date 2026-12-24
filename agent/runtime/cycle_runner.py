@@ -7,7 +7,7 @@ import uuid
 from difflib import SequenceMatcher
 from typing import Any
 
-from agent.infra.untrusted import wrap_untrusted
+from agent.infra.untrusted import unwrap_untrusted, wrap_untrusted
 from agent.learning.plan_statuses import ACTIVE_PLAN_STATUSES
 from agent.llm.llm import BudgetExceeded
 from agent.prompts.cycle import (
@@ -20,7 +20,7 @@ from agent.prompts.cycle import (
 from agent.prompts.system import ORIENTATION_TASK, STANDING_GOAL
 from agent.runtime.config import RunSummary
 from agent.runtime.context_retrieval import WORD, retrieve_context
-from agent.runtime.tool_round import execute_tool_round
+from agent.runtime.tool_round import complete_tool_results, execute_tool_round
 from agent.tools.base_tools import HELPER_TOOL_NAMES, TOOL_DEFINITIONS
 from agent.tools.execution.authorization import offered_authorized_tools
 from agent.tools.tool_registry import CREATE_TOOL_DEFINITION
@@ -87,6 +87,8 @@ def run_agent_loop(loop: Any) -> RunSummary:
 
     cycle = 1
     primary_goal = active_task or STANDING_GOAL
+    # The goal a pending human request holds up. Later goals carry on while it waits
+    waiting_goal = primary_goal
     while loop.config.max_iterations is None or cycle <= loop.config.max_iterations:
         if not loop._wait_while_paused():
             reason = "stop_file"
@@ -106,7 +108,7 @@ def run_agent_loop(loop: Any) -> RunSummary:
                 it for it in loop.plan_store.items
                 if str(it.get("status", "todo")).strip().lower() not in {"blocked", "paused"}
                 and str(it.get("status", "todo")).strip().lower() in ACTIVE_PLAN_STATUSES
-                and it.get("goal") != primary_goal
+                and it.get("goal") != waiting_goal
             ]
             if runnable:
                 loop.logger.narrate(
@@ -361,11 +363,11 @@ def run_agent_loop(loop: Any) -> RunSummary:
                 last_tool = "workspace_action"
                 for tr in reversed(tool_results):
                     if tr.get("is_error"):
+                        text = unwrap_untrusted(str(tr.get("content", "")))
                         try:
-                            parsed = json.loads(tr.get("content", "{}"))
-                            last_err = parsed.get("error", "")
-                        except Exception:
-                            last_err = str(tr.get("content", ""))[:200]
+                            last_err = str(json.loads(text).get("error", ""))
+                        except (ValueError, AttributeError):
+                            last_err = text[:200]
                         break
                 for ca in reversed(cycle_actions):
                     if not ca.get("ok"):
@@ -411,28 +413,22 @@ def run_agent_loop(loop: Any) -> RunSummary:
 
                 if loop.broker is not None:
                     loop.broker.reset_panic()
-                stop_file = loop.config.workspace / "STOP"
-                if stop_file.exists():
-                    try:
-                        stop_file.unlink()
-                    except OSError:
-                        pass
-                watcher = getattr(loop, "watcher", None) or getattr(loop, "stop_watcher", None)
-                if watcher is not None and hasattr(watcher, "reset_stop"):
-                    watcher.reset_stop()
-                if hasattr(loop, "coordinator") and loop.coordinator and getattr(loop.coordinator, "stop_watcher", None):
-                    loop.coordinator.stop_watcher.reset_stop()
+                # A stop asked for by a human stays in place, and the check at the top of this loop ends the run
+                if loop.watcher is not None:
+                    loop.watcher.recover_from_panic()
                 stop_reason = None
+                notice = (
+                    f"[System Notice]: Goal '{primary_goal}' stalled after repeated errors in '{last_tool}'. "
+                    f"It has been demoted to blocked in your plan and reported to report_human.md. "
+                    f"Proceed immediately with your next available goal: '{next_goal}'."
+                )
                 messages.append(
                     {
                         "role": "user",
-                        "content": (
-                            f"[System Notice]: Goal '{primary_goal}' stalled after repeated errors in '{last_tool}'. "
-                            f"It has been demoted to blocked in your plan and reported to report_human.md. "
-                            f"Proceed immediately with your next available goal: '{next_goal}'."
-                        ),
+                        "content": [*complete_tool_results(tool_uses, tool_results), {"type": "text", "text": notice}],
                     }
                 )
+                primary_goal = next_goal
                 continue
 
             if stop_reason == "human_request_pending":
@@ -460,16 +456,17 @@ def run_agent_loop(loop: Any) -> RunSummary:
                         f"Continuing autonomously with next goal: '{next_goal}'."
                     )
                     stop_reason = None
-                    primary_goal = next_goal
+                    notice = (
+                        f"[System Notice]: Goal '{primary_goal}' paused awaiting human approval (recorded in HUMAN_REQUEST.md). "
+                        f"It has been marked paused in your plan. Proceed immediately with your next available goal: '{next_goal}'."
+                    )
                     messages.append(
                         {
                             "role": "user",
-                            "content": (
-                                f"[System Notice]: Goal '{primary_goal}' paused awaiting human approval (recorded in HUMAN_REQUEST.md). "
-                                f"It has been marked paused in your plan. Proceed immediately with your next available goal: '{next_goal}'."
-                            ),
+                            "content": [*complete_tool_results(tool_uses, tool_results), {"type": "text", "text": notice}],
                         }
                     )
+                    waiting_goal, primary_goal = primary_goal, next_goal
                     continue
                 else:
                     loop.logger.narrate("A human request was created and no other runnable goals remain; pausing cleanly.")
@@ -554,7 +551,7 @@ def run_agent_loop(loop: Any) -> RunSummary:
                 it for it in loop.plan_store.items
                 if str(it.get("status", "todo")).strip().lower() not in {"blocked", "paused"}
                 and str(it.get("status", "todo")).strip().lower() in ACTIVE_PLAN_STATUSES
-                and it.get("goal") != primary_goal
+                and it.get("goal") != waiting_goal
             ]
             if runnable:
                 loop.logger.narrate(

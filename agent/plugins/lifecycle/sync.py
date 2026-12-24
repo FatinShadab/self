@@ -30,24 +30,26 @@ def sync_plugins_at_cycle_boundary(
         should_be_enabled = bool(entry.get("enabled", False))
 
         if should_be_enabled:
-            if name in refused_plugins:
-                continue
-
-            # Hash check
+            # Hash check. A refused plugin is checked again each time, because the operator
+            # normally re-approves it by editing the config from outside this process.
             current_hash = compute_plugin_hash(plugin.plugin_dir)
             expected_hash = entry.get("hash", "")
 
             if expected_hash and current_hash != expected_hash:
                 # Hash mismatch! Refuse to load until re-approved
                 disable_fn(plugin)
-                refused_plugins.add(name)
-                logger.log(
-                    "plugin_hash_mismatch",
-                    plugin=name,
-                    expected=expected_hash,
-                    actual=current_hash,
-                )
+                if plan_store is not None:
+                    plan_store.suspend_plugin_goals(name)
+                if name not in refused_plugins:
+                    refused_plugins.add(name)
+                    logger.log(
+                        "plugin_hash_mismatch",
+                        plugin=name,
+                        expected=expected_hash,
+                        actual=current_hash,
+                    )
                 continue
+            refused_plugins.discard(name)
 
             # Valid hash -> enable
             if not plugin.is_enabled:

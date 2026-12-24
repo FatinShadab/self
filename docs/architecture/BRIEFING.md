@@ -120,7 +120,7 @@ The primary entry point is `python -m agent.wake` `[read] Dockerfile:52`, which 
 | `state/wake_snapshot.json` | Baseline workspace & uptime | **NO** (changes in greeting) | Detects workspace/tool changes on boot |
 | `state/audit_trail.jsonl` | Append-only action audit trail with SHA-256 hash chaining | **NO** | JSONL: Index, hash, event, actor, action, result |
 | `state/extension_diffs.log`| Append-only diff log of self modifications loaded from self/ | **NO** | Log: Timestamp, relative path, unified diff |
-| `logs/actions.jsonl` | Central system event log (116 events)| **NO** (failure context extracts 8 errors) | Unbounded append-only log |
+| `logs/actions.jsonl` | Central system event log (141 events)| **NO** (failure context extracts 8 errors) | Unbounded append-only log |
 | `config/plugins.json` | Enabled plugins & SHA-256 hashes | **NO** (embodiment & goal notes injected) | Human-owned; mounted read-only into `/config` |
 | `config/permissions.json` | Human permission policy for L0-L3 action levels | **NO** | Human-owned; mounted read-only into `/config` |
 | `config/egress_allowlist.txt`| Allowed domain and IP prefixes for egress proxy sidecar | **NO** | Human-owned; mounted read-only into `/config` |

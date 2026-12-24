@@ -10,10 +10,10 @@ from typing import Any
 from agent.infra.event_log import EventLogger
 from agent.plugins.dev.environment import SECRET_NAME_MARKERS
 from agent.plugins.manifest import (
-    CORE_API_VERSION,
     VALID_KINDS,
     VALID_RISK_CLASSES,
-    is_core_api_compatible,
+    PluginManifestValidationError,
+    parse_manifest,
 )
 
 PROMPT_INJECTION_PATTERNS = [
@@ -30,8 +30,11 @@ NETWORK_MODULES = frozenset({
 })
 
 SUBPROCESS_MODULES = frozenset({
-    "subprocess", "os.system", "os.popen", "os.spawn", "os.exec", "pty", "commands"
+    "subprocess", "pty", "commands"
 })
+
+# Functions of the os module that start another program
+OS_PROCESS_CALLS = re.compile(r"system|popen|startfile|fork\w*|spawn\w*|posix_spawn\w*|exec[lv]\w*")
 
 
 def validate_draft_plugin(
@@ -77,6 +80,7 @@ def validate_draft_plugin(
         raw_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         if not isinstance(raw_manifest, dict):
             errors.append("Manifest 'plugin.json' root must be a JSON object.")
+            return {"ok": False, "valid": False, "errors": errors, "warnings": warnings}
     except Exception as exc:
         errors.append(f"Manifest JSON parsing error: {exc}")
         return {"ok": False, "valid": False, "errors": errors, "warnings": warnings}
@@ -86,11 +90,11 @@ def validate_draft_plugin(
     if m_name != clean_name:
         errors.append(f"Manifest name '{m_name}' does not match directory name '{clean_name}'.")
 
-    core_api = str(raw_manifest.get("core_api", "")).strip()
-    if not core_api:
-        errors.append("Field 'core_api' is required.")
-    elif not is_core_api_compatible(core_api):
-        errors.append(f"core_api range '{core_api}' is incompatible with core version '{CORE_API_VERSION}'.")
+    # The loader's own parser decides what can load; the checks below are stricter still
+    try:
+        parse_manifest(raw_manifest)
+    except (PluginManifestValidationError, ValueError, TypeError, AttributeError) as exc:
+        errors.append(f"Manifest would be refused by the plugin loader: {exc}")
 
     kind = str(raw_manifest.get("kind", "")).strip().lower()
     if kind not in VALID_KINDS:
@@ -176,6 +180,11 @@ def validate_draft_plugin(
                     errors.append(f"Secret read detected in {rel}: references credential marker '{marker}'.")
                     break
 
+        os_names = {
+            alias.asname or "os"
+            for node in ast.walk(tree) if isinstance(node, ast.Import)
+            for alias in node.names if alias.name == "os" or (alias.name.startswith("os.") and not alias.asname)
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -184,7 +193,19 @@ def validate_draft_plugin(
                         errors.append(f"Undeclared network import '{alias.name}' detected in {rel} without manifest network action.")
                     if mod_base in SUBPROCESS_MODULES and not has_execute_action:
                         errors.append(f"Undeclared subprocess import '{alias.name}' detected in {rel} without manifest executes action.")
+            elif (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in os_names
+                and OS_PROCESS_CALLS.fullmatch(node.attr)
+                and not has_execute_action
+            ):
+                errors.append(f"Undeclared process call 'os.{node.attr}' detected in {rel} without manifest executes action.")
             elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.module == "os" and not has_execute_action:
+                    for alias in node.names:
+                        if OS_PROCESS_CALLS.fullmatch(alias.name):
+                            errors.append(f"Undeclared process import 'os.{alias.name}' detected in {rel} without manifest executes action.")
                 mod_base = node.module.split(".")[0]
                 if mod_base in NETWORK_MODULES and not has_network_action:
                     errors.append(f"Undeclared network import from '{node.module}' detected in {rel} without manifest network action.")
@@ -212,12 +233,12 @@ def validate_draft_plugin(
 
     is_valid = len(errors) == 0
     perm_summary = {
-        "sensors": [s.get("name") for s in sensors if isinstance(s, dict)],
+        "sensors": [s.get("name") for s in (sensors if isinstance(sensors, list) else []) if isinstance(s, dict)],
         "actions": [
             {"name": a.get("name"), "level": a.get("required_permission_level"), "risk": a.get("risk_class")}
-            for a in actions if isinstance(a, dict)
+            for a in (actions if isinstance(actions, list) else []) if isinstance(a, dict)
         ],
-        "requires_grants": any(a.get("required_permission_level") != "L0" for a in actions if isinstance(a, dict)),
+        "requires_grants": any(a.get("required_permission_level") != "L0" for a in (actions if isinstance(actions, list) else []) if isinstance(a, dict)),
     }
 
     logger.log("plugin_validated", name=clean_name, valid=is_valid, error_count=len(errors))

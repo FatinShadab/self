@@ -6,6 +6,8 @@ from typing import Any, Callable
 
 from agent.body.container import ContainerMetrics
 from agent.session.coordinator import run_headless
+from agent.llm.llm import LLMConfigurationError
+from agent.session.headless import RUN_LIMIT_REASONS
 from agent.ui.cardiac_monitor import (
     ENTITY_FACE,
     brain_art,
@@ -377,6 +379,9 @@ class SelfApp(App[None]):
                 ):
                     final_message = "I am paused because STOP was requested. Remove workspace/STOP or use /restart when you want me to continue."
                     restart_delay = -1.0
+                elif getattr(result, "reason", "") in RUN_LIMIT_REASONS:
+                    final_message = "The limit set for this run is reached. Use /restart to run another session with the same limit."
+                    restart_delay = -1.0
                 elif self.coordinator.has_pending_human_request():
                     if hasattr(self.coordinator, "has_runnable_goals") and self.coordinator.has_runnable_goals():
                         final_message = "A human request is pending for a paused task; continuing autonomous work on other goals."
@@ -390,6 +395,9 @@ class SelfApp(App[None]):
                 else:
                     final_message = "This session ended; I will start the next session automatically."
                     restart_delay = 0.8 if result is None or getattr(result, "reason", "") != "provider_error" else 3.0
+        except LLMConfigurationError as exc:
+            final_message = f"I cannot start: {exc} Then recreate the container."
+            restart_delay = -1.0
         except Exception as exc:
             self.coordinator.logger.narrate(f"Wake coordinator failed: {type(exc).__name__}")
             final_message = f"This session failed with {type(exc).__name__}; I will retry automatically unless you stop me."

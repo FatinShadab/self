@@ -232,12 +232,12 @@ class PermissionBroker:
             action=request.action,
             source=request.source,
             level=request.level.name,
-            success=success,
+            success=eff_success,
             reversible=reversible,
             error=error or "",
         )
 
-        if not success:
+        if not eff_success:
             self._check_panic()
 
     def _check_panic(self) -> None:

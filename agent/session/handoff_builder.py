@@ -75,10 +75,13 @@ def make_handoff(
     try:
         actions_path = workspace / "logs" / "actions.jsonl"
         for line in actions_path.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]:
-            event = json.loads(line)
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
             if event.get("event") in {"tool_creation_failed", "run_failed", "llm_call_failed", "provider_call_failed"}:
                 failures.append(f"{event.get('event')}: {event.get('error_type') or event.get('error') or 'see actions log'}")
-    except (OSError, json.JSONDecodeError):
+    except OSError:
         pass
 
     long_term = old_handoff.get("long_term_summary", "")

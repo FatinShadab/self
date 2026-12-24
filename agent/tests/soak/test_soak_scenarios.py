@@ -453,6 +453,9 @@ class SoakScenariosTests(unittest.TestCase):
         # When loop pauses in _pause_until_daily_reset, simulate UTC midnight reset after 1 tick
         ticks = 0
         import threading
+        import time
+
+        real_sleep = time.sleep
 
         def _fast_sleep(seconds: float) -> None:
             nonlocal ticks
@@ -464,8 +467,11 @@ class SoakScenariosTests(unittest.TestCase):
                     data["used_tokens"] = 0
                     data["reserved_tokens"] = 0
                     ledger._write(data)
+            else:
+                real_sleep(seconds)  # watcher threads must not spin
 
-        with patch("time.sleep", side_effect=_fast_sleep):
+        # A plain function: a Mock would keep every call made by every thread
+        with patch("time.sleep", new=_fast_sleep):
             res = runner.run()
 
         runner.close()

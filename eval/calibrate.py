@@ -132,7 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     """Parse command-line arguments and run this module's entry point."""
     args = argv or []
     workspace = Path(args[0]) if args else HERE.parent / "workspace"
-    results = sorted((HERE / "results").glob("*.json"))
+    # Scenario results share the directory; benchmark results are named by their time
+    results = sorted((HERE / "results").glob("[0-9]*T[0-9]*Z.json"))
     if not results:
         print("No hidden benchmark result found; run the eval service first.")
         return 1

@@ -10,6 +10,7 @@ from typing import Any
 from agent.tools.benchmark import run_benchmark
 from agent.llm.brain_router import BrainRouter
 from agent.infra.event_log import EventLogger
+from agent.infra.hardening import DailyTokenLedger
 from agent.llm.providers.base import ProviderResponse
 from agent.llm.providers.registry import ProviderRegistry
 
@@ -68,6 +69,21 @@ class ProviderTests(unittest.TestCase):
             self.assertTrue(result["ok"])
             usage = json.loads((root / "state" / "provider_usage.json").read_text())
             self.assertEqual(len(usage["providers"]["groq"]["calls"]), 1)
+
+    def test_provider_calls_count_against_the_daily_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry, _ = self._configured_router(root)
+            ledger = DailyTokenLedger(root, registry.logger, cap=200)
+            router = BrainRouter(root, registry.logger, registry, daily_ledger=ledger)
+            messages = [{"role": "user", "content": "say hi"}]
+            self.assertTrue(router.chat(messages, None, 32, "simple", "groq")["ok"])
+            self.assertEqual(ledger.available_tokens(), 195, "the reported use, not the estimate, is charged")
+
+            refused = router.chat(messages, None, 190, "simple", "groq")
+            self.assertFalse(refused["ok"])
+            self.assertEqual(refused["skipped"], [{"provider": "groq", "reason": "daily_token_limit"}])
+            self.assertEqual(ledger.available_tokens(), 195)
 
     def test_router_skips_unverified_external_provider(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

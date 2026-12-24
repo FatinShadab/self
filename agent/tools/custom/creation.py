@@ -235,6 +235,7 @@ def create_custom_tool(
                 timeout=registry.test_timeout,
                 cap=registry.output_cap,
                 env=registry._child_env(),
+                stop_file=registry.workspace / "STOP",
             )
         finally:
             if alias.exists():

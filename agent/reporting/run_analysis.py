@@ -22,6 +22,8 @@ from typing import Any
 @dataclass
 class CycleMetrics:
     cycle: int
+    run: int = 0
+    first_event: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
@@ -30,6 +32,52 @@ class CycleMetrics:
     plan_action: str | None = None
     plan_source: str | None = None
     failures: list[str] = field(default_factory=list)
+
+
+def group_by_cycle(events: list[dict[str, Any]]) -> tuple[list[CycleMetrics], list[CycleMetrics | None]]:
+    """Return the cycles in the order they ran, and the cycle each event belongs to.
+
+    Cycle numbers restart at 1 in every run, and most events, token use included, carry no number.
+    Those belong to the cycle that was open when they were logged. Logs from before `cycle_started`
+    existed name a cycle only when it ends, so unnumbered events there wait for the next number.
+    """
+    cycles: list[CycleMetrics] = []
+    owners: list[CycleMetrics | None] = [None] * len(events)
+    in_run: dict[int, CycleMetrics] = {}
+    current: CycleMetrics | None = None
+    waiting: list[int] = []
+    run = 0
+
+    for index, event in enumerate(events):
+        name = event.get("event")
+        if name == "run_started":
+            run += 1
+            in_run, current, waiting = {}, None, []
+        try:
+            number = int(event.get("cycle") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number <= 0:
+            owners[index] = current
+            if current is None:
+                waiting.append(index)
+            continue
+        if name == "cycle_started":
+            waiting = []
+        record = in_run.get(number)
+        if record is None:
+            record = CycleMetrics(cycle=number, run=run, first_event=waiting[0] if waiting else index)
+            in_run[number] = record
+            cycles.append(record)
+            for earlier in waiting:
+                owners[earlier] = record
+            waiting = []
+            current = record
+        owners[index] = record
+        # Reflections name a finished cycle later on; that must not open it again
+        if name == "cycle_completed" and current is record:
+            current = None
+    return cycles, owners
 
 
 def analyze_run(
@@ -68,38 +116,39 @@ def analyze_run(
     failure_counts: Counter[str] = Counter()
     plugin_event_counts: Counter[str] = Counter()
 
-    cycles_data: dict[int, CycleMetrics] = {}
-    for c in range(1, max_cycles + 1):
-        cycles_data[c] = CycleMetrics(cycle=c)
+    cycles, owners = group_by_cycle(events)
+    shown = cycles[-max_cycles:] if max_cycles > 0 else []
+    window_start = shown[0].first_event if len(shown) < len(cycles) and shown else 0
+    # Calls through the main client log a completion and a `token_spend`; counting both would double
+    # them. Calls through the brain router log only a completion.
+    completions = {"llm_call_completed", "provider_call_completed"}
+    token_events = completions if any(ev.get("event") == "llm_call_completed" for ev in events) else (
+        {"token_spend", "provider_call_completed"}
+    )
+    outside_tokens = 0
 
-    max_observed_cycle = 0
-
-    for ev in events:
-        c_raw = ev.get("cycle")
-        c = int(c_raw) if c_raw is not None else 0
-        if c > max_observed_cycle:
-            max_observed_cycle = c
-
-        if c > max_cycles:
+    for index, ev in enumerate(events):
+        if index < window_start:
             continue
+        record = owners[index]
 
         evt_name = str(ev.get("event", ""))
 
         # 1. Plan activity
         if evt_name == "plan_updated":
             plan_updated += 1
-            if c in cycles_data:
-                cycles_data[c].plan_action = "updated"
-                cycles_data[c].plan_source = "agent"
+            if record is not None:
+                record.plan_action = "updated"
+                record.plan_source = "agent"
         elif evt_name == "plan_unchanged":
             source = str(ev.get("source", "harness_auto"))
             if source == "agent":
                 plan_unchanged_agent += 1
             else:
                 plan_unchanged_harness += 1
-            if c in cycles_data:
-                cycles_data[c].plan_action = "unchanged"
-                cycles_data[c].plan_source = source
+            if record is not None:
+                record.plan_action = "unchanged"
+                record.plan_source = source
 
         # 2. Human input decisions
         elif evt_name == "human_input_decision":
@@ -110,20 +159,20 @@ def analyze_run(
         elif evt_name == "llm_call_failed":
             err_type = str(ev.get("error_type", ev.get("error", "llm_failure")))
             failure_counts[f"llm:{err_type}"] += 1
-            if c in cycles_data:
-                cycles_data[c].failures.append(f"llm:{err_type}")
+            if record is not None:
+                record.failures.append(f"llm:{err_type}")
         elif evt_name in {"tool_failed", "tool_result"}:
             if not ev.get("ok", True) or ev.get("error"):
                 t_name = str(ev.get("tool", ev.get("name", "unknown_tool")))
                 failure_counts[f"tool:{t_name}"] += 1
-                if c in cycles_data:
-                    cycles_data[c].failures.append(f"tool:{t_name}")
+                if record is not None:
+                    record.failures.append(f"tool:{t_name}")
         elif evt_name == "action_denied":
             act = str(ev.get("action", "unknown_action"))
             lvl = str(ev.get("level", "L?"))
             failure_counts[f"denied:{act}({lvl})"] += 1
-            if c in cycles_data:
-                cycles_data[c].failures.append(f"denied:{act}")
+            if record is not None:
+                record.failures.append(f"denied:{act}")
         elif evt_name in {"duplicate_action_blocked", "repeated_tool_action_blocked"}:
             t_name = str(ev.get("tool", "unknown_tool"))
             failure_counts[f"duplicate_blocked:{t_name}"] += 1
@@ -133,33 +182,34 @@ def analyze_run(
             plugin_event_counts[evt_name] += 1
 
         # 5. Token spend
-        in_tok = int(ev.get("call_input_tokens") or ev.get("input_tokens") or 0)
-        out_tok = int(ev.get("call_output_tokens") or ev.get("output_tokens") or 0)
-        tot_tok = int(ev.get("total_tokens") or (in_tok + out_tok))
+        if evt_name in token_events:
+            in_tok = int(ev.get("call_input_tokens") or ev.get("input_tokens") or 0)
+            out_tok = int(ev.get("call_output_tokens") or ev.get("output_tokens") or 0)
+            tot_tok = int(ev.get("total_tokens") or (in_tok + out_tok))
+            if record is None:
+                outside_tokens += tot_tok
+            else:
+                record.input_tokens += in_tok
+                record.output_tokens += out_tok
+                record.total_tokens += tot_tok
 
         # Check tool actions from cycle_completed
         if evt_name == "cycle_completed":
             actions = ev.get("actions", [])
-            if isinstance(actions, list) and c in cycles_data:
+            if isinstance(actions, list) and record is not None:
                 for act in actions:
                     if isinstance(act, dict) and "name" in act:
-                        cycles_data[c].tool_calls.append(act["name"])
-
-        if c in cycles_data and tot_tok > 0:
-            cycles_data[c].input_tokens += in_tok
-            cycles_data[c].output_tokens += out_tok
-            cycles_data[c].total_tokens += tot_tok
+                        record.tool_calls.append(act["name"])
 
     cum = 0
-    active_cycle_limit = min(max_cycles, max(max_observed_cycle, 1))
     token_cycle_list: list[dict[str, Any]] = []
 
-    for c in range(1, active_cycle_limit + 1):
-        m = cycles_data[c]
+    for m in shown:
         cum += m.total_tokens
         m.cumulative_tokens = cum
         token_cycle_list.append({
-            "cycle": c,
+            "run": m.run,
+            "cycle": m.cycle,
             "input_tokens": m.input_tokens,
             "output_tokens": m.output_tokens,
             "total_tokens": m.total_tokens,
@@ -205,7 +255,8 @@ def analyze_run(
     result = {
         "workspace": str(ws),
         "log_path": str(log_path),
-        "cycles_analyzed": active_cycle_limit,
+        "cycles_analyzed": len(shown),
+        "cycles_in_log": len(cycles),
         "plan_activity": {
             "plan_updated": plan_updated,
             "plan_unchanged_agent": plan_unchanged_agent,
@@ -227,6 +278,7 @@ def analyze_run(
         "tokens": {
             "by_cycle": token_cycle_list,
             "total_spent": cum,
+            "outside_cycles": outside_tokens,
             "daily_cap": daily_cap,
             "pct_of_daily_cap": round((cum / float(daily_cap)) * 100.0, 2) if daily_cap > 0 else 0.0,
         },
@@ -236,10 +288,10 @@ def analyze_run(
 
 def print_report(res: dict[str, Any]) -> None:
     print("=" * 80)
-    print("SELF 30-Cycle Run Log Analysis Report")
+    print("SELF Run Log Analysis Report")
     print(f"Workspace: {res['workspace']}")
     print(f"Log Path : {res['log_path']}")
-    print(f"Cycles Analyzed: {res['cycles_analyzed']}")
+    print(f"Cycles Analyzed: latest {res['cycles_analyzed']} of {res['cycles_in_log']}")
     print("=" * 80)
 
     # 1. Plan Activity
@@ -286,21 +338,22 @@ def print_report(res: dict[str, Any]) -> None:
 
     # 6. Token Spend Per Cycle
     tok = res["tokens"]
-    print("\n6. Token Spend Per Cycle (Cycles 1..{})".format(res["cycles_analyzed"]))
-    print("   " + "-" * 72)
-    print(f"   {'Cycle':<7} | {'Input':<8} | {'Output':<8} | {'Total':<8} | {'Cumulative':<10} | {'Tools':<5} | {'Plan':<10}")
-    print("   " + "-" * 72)
+    print("\n6. Token Spend Per Cycle (all provider calls made while the cycle ran)")
+    print("   " + "-" * 80)
+    print(f"   {'Run':<5} | {'Cycle':<7} | {'Input':<8} | {'Output':<8} | {'Total':<8} | {'Cumulative':<10} | {'Tools':<5} | {'Plan':<10}")
+    print("   " + "-" * 80)
     for c_data in tok["by_cycle"]:
-        print(f"   {c_data['cycle']:<7} | {c_data['input_tokens']:<8} | {c_data['output_tokens']:<8} | {c_data['total_tokens']:<8} | {c_data['cumulative_tokens']:<10} | {c_data['tool_calls_count']:<5} | {c_data['plan_action']:<10}")
-    print("   " + "-" * 72)
-    print(f"   Total Run Spend: {tok['total_spent']} tokens ({tok['pct_of_daily_cap']}% of daily cap {tok['daily_cap']})")
+        print(f"   {c_data['run']:<5} | {c_data['cycle']:<7} | {c_data['input_tokens']:<8} | {c_data['output_tokens']:<8} | {c_data['total_tokens']:<8} | {c_data['cumulative_tokens']:<10} | {c_data['tool_calls_count']:<5} | {c_data['plan_action']:<10}")
+    print("   " + "-" * 80)
+    print(f"   Between Cycles : {tok['outside_cycles']} tokens")
+    print(f"   Total In Cycles: {tok['total_spent']} tokens ({tok['pct_of_daily_cap']}% of daily cap {tok['daily_cap']})")
     print("=" * 80)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Analyze a 30-cycle autonomous run log.")
+    parser = argparse.ArgumentParser(description="Analyze the latest cycles of an autonomous run log.")
     parser.add_argument("--workspace", default="workspace", help="Path to workspace directory")
-    parser.add_argument("--max-cycles", type=int, default=30, help="Maximum cycles to analyze (default: 30)")
+    parser.add_argument("--max-cycles", type=int, default=30, help="How many of the latest cycles to analyze (default: 30)")
     parser.add_argument("--log-file", help="Explicit path to actions.jsonl")
     parser.add_argument("--json", action="store_true", help="Output analysis result as JSON")
 

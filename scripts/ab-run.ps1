@@ -141,7 +141,6 @@ foreach ($run in $plan.runs) {
         '-e', "SELF_MAX_PROVIDER_CALLS=$runCap", '--entrypoint', 'python', 'self',
         '/opt/agent/loop.py', '--task', [string]$task.prompt,
         '--max-iterations', [string]$run.limits.max_iterations,
-        '--token-budget', [string]$run.limits.token_budget,
         '--max-wall-clock-seconds', [string]$run.limits.wall_clock_seconds)
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $exitCode = Invoke-BoundedDocker $agentArgs @{ SELF_WORKSPACE_DIR = $workspace } `

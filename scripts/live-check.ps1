@@ -179,6 +179,8 @@ $countPlanUnchangedHarness = 0
 $countHumanInputDecision = 0
 $countUpdatePlanCalls = 0
 $countReadPlanCalls = 0
+$cycleUpdatePlanCalls = 0
+$cycleReadPlanCalls = 0
 
 if ($logFile -and (Test-Path -LiteralPath $logFile)) {
     $logLines = Get-Content -LiteralPath $logFile -Encoding UTF8
@@ -200,11 +202,11 @@ if ($logFile -and (Test-Path -LiteralPath $logFile)) {
             $countHumanInputDecision++
         }
 
-        # Tool calls from cycle_completed actions or tool_result/tool_executed
+        # A call is logged as tool_result and again in its cycle's actions; older logs have only one of them
         if ($e.event -eq 'cycle_completed' -and $e.actions) {
             foreach ($act in $e.actions) {
-                if ($act.name -eq 'update_plan') { $countUpdatePlanCalls++ }
-                if ($act.name -eq 'read_plan') { $countReadPlanCalls++ }
+                if ($act.name -eq 'update_plan') { $cycleUpdatePlanCalls++ }
+                if ($act.name -eq 'read_plan') { $cycleReadPlanCalls++ }
             }
         }
         if ($e.event -in @('tool_result', 'tool_executed')) {
@@ -212,6 +214,8 @@ if ($logFile -and (Test-Path -LiteralPath $logFile)) {
             if ($e.tool -eq 'read_plan') { $countReadPlanCalls++ }
         }
     }
+    $countUpdatePlanCalls = [Math]::Max($countUpdatePlanCalls, $cycleUpdatePlanCalls)
+    $countReadPlanCalls = [Math]::Max($countReadPlanCalls, $cycleReadPlanCalls)
     $detail = "plan_updated: $countPlanUpdated, plan_unchanged: [agent: $countPlanUnchangedAgent, harness_auto: $countPlanUnchangedHarness], human_input_decisions: $countHumanInputDecision, calls: [update_plan: $countUpdatePlanCalls, read_plan: $countReadPlanCalls]"
     Report-Item 'PASS' '3. Plan events & tool call counts' $detail
 } else {

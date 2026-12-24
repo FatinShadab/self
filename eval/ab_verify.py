@@ -19,10 +19,18 @@ RESULTS = HERE / "ab" / "results"
 
 def _jsonl(path: Path) -> list[dict[str, Any]]:
     try:
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()]
-    except (OSError, json.JSONDecodeError):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
         return []
+    rows = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # A killed process can leave a partial last line
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 def _read_json_output(workspace: Path, relative: str) -> Any:

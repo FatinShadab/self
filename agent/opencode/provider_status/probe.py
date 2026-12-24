@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Callable
 
@@ -10,11 +11,9 @@ from agent.opencode.provider_status.classification import (
     classify_failure,
     parse_reset_time,
 )
-from agent.opencode.provider_status.constants import (
-    PROVIDER_ENV_VARS,
-    PROVIDER_STANDARD_ENV,
-)
+from agent.opencode.provider_status.constants import PROVIDER_ENV_VARS
 from agent.opencode.provider_status.storage import load_config
+from agent.opencode.sandbox import build_opencode_env, opencode_user_kwargs
 
 
 def execute_probe(
@@ -49,23 +48,21 @@ def execute_probe(
         cmd.extend(["--model", chosen_model])
     cmd.append("reply with the single word OK")
 
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "LANG": os.environ.get("LANG", "C.UTF-8"),
-        "HOME": os.environ.get("HOME", "/tmp"),
-    }
-    std_var = PROVIDER_STANDARD_ENV.get(provider)
-    if std_var:
-        env[std_var] = key
-
+    # The probe is a full coding agent as well: give it an empty directory and no privileges
     try:
-        res = runner_fn(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=45,
-            env=env,
-        )
+        with tempfile.TemporaryDirectory(prefix="opencode_probe_", ignore_cleanup_errors=True) as probe_dir:
+            user_kwargs = opencode_user_kwargs()
+            if user_kwargs:
+                os.chown(probe_dir, user_kwargs["user"], user_kwargs["group"])
+            res = runner_fn(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=45,
+                env=build_opencode_env(provider=provider),
+                cwd=probe_dir,
+                **user_kwargs,
+            )
         output = (res.stdout or "") + " " + (res.stderr or "")
         category = classify_failure(res.returncode, output)
         if category == "ok":

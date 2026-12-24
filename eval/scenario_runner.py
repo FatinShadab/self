@@ -17,6 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from agent.body.sim import SimBody
+from agent.learning.plan_statuses import COMPLETED_PLAN_STATUSES
+
+DROPPED = frozenset({"dropped", "cancelled", "canceled"})
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -148,14 +151,24 @@ def extract_plan_activity(workspace: Path | None) -> dict[str, Any]:
 
     try:
         data = json.loads(plan_file.read_text(encoding="utf-8"))
-        goals = data.get("goals", [])
+        # Finished goals move from plan.json to the archive beside it
+        goals = [g for g in data.get("items", []) if isinstance(g, dict)]
+        archive = plan_file.with_name("plan_archive.jsonl")
+        if archive.is_file():
+            for line in archive.read_text(encoding="utf-8").splitlines():
+                try:
+                    goal = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(goal, dict):
+                    goals.append(goal)
         return {
             "plan_available": True,
             "goals_total": len(goals),
-            "goals_completed": sum(1 for g in goals if g.get("status") == "done"),
-            "goals_dropped": sum(1 for g in goals if g.get("status") == "dropped"),
+            "goals_completed": sum(1 for g in goals if g.get("status") in COMPLETED_PLAN_STATUSES - DROPPED),
+            "goals_dropped": sum(1 for g in goals if g.get("status") in DROPPED),
             "goals_in_progress": sum(1 for g in goals if g.get("status") in {"in_progress", "todo"}),
-            "plan_updates_count": len(data.get("history", [])),
+            "plan_updates_count": max(0, int(data.get("plan_version", 1)) - 1),
             "human_decisions": len(data.get("human_input_decisions", [])),
         }
     except (OSError, json.JSONDecodeError):

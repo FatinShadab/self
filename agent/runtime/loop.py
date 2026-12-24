@@ -92,6 +92,15 @@ class AgentLoop:
         """Check whether a human request is pending in workspace or harness-owned state."""
         return self.human_request.exists() or self.harness_human_request.exists()
 
+    def human_request_text(self) -> str:
+        """Return the pending request, so that a new one can be told from one that was already there."""
+        for path in (self.harness_human_request, self.human_request):
+            try:
+                return path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+        return ""
+
     def _stopped(self) -> bool:
         """Check whether any graceful stop condition is triggered."""
         return check_is_stopped(self.watcher, self.broker, self.stop_file, self.logger)

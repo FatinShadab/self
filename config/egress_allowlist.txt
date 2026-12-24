@@ -3,6 +3,7 @@
 # Wildcard domains (*.example.com) are supported.
 localhost
 127.0.0.1
+ollama.com
 api.openai.com
 api.anthropic.com
 generativelanguage.googleapis.com

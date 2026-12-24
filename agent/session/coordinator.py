@@ -365,7 +365,7 @@ class WakeCoordinator:
         is_cap_req = False
         if payload is not None:
             req_id = str(payload.get("id", "")).strip()
-            if not target or target.lower() == req_id.lower() or target.lower().startswith("req-"):
+            if not target or target.lower() == req_id.lower():
                 res = approve_pending_capability_request(
                     self.workspace,
                     reason=f"Approved by human administrator (target={target or req_id})",
@@ -390,6 +390,14 @@ class WakeCoordinator:
                         self.plan_store.promote_approved_goal(it.get("id", ""), reason="Capability request approved by human", priority=1)
                         approved_items.append(f"plan_item:{it.get('id')}")
                         break
+
+        if target and not approved_items:
+            # A mistyped ID must neither approve something else nor discard the waiting request
+            return {
+                "ok": False,
+                "approved": [],
+                "message": f"Nothing with ID '{target}' is waiting for approval. Use /requests or /goals to see the IDs.",
+            }
 
         report_file = self.workspace / "report_human.md"
         if report_file.exists():

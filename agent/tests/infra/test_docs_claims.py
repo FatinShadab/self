@@ -40,10 +40,8 @@ class DocsClaimsTests(unittest.TestCase):
             self.assertEqual(facts["event_count"], claim)
         self.assertEqual(facts["core_api_version"], "1.1.0")
         self.assertEqual(facts["version_file"], "1.1.0")
-        # 355 harness tests verified across baseline + hardening/wake/prompts suites
-        self.assertEqual(facts["harness_test_count"], 355)
-        self.assertEqual(facts["eval_test_count"], 20)
-        self.assertEqual(facts["total_test_count"], 375)
+        self.assertGreater(min(facts["test_counts"].values()), 0, "every suite must be found")
+        self.assertEqual(facts["total_test_count"], sum(facts["test_counts"].values()))
         self.assertEqual(facts["packages_count"], 12)
         self.assertEqual(facts["state_files_count"], 42)
         self.assertEqual(facts["env_vars_count"], 44)
@@ -61,6 +59,12 @@ class DocsClaimsTests(unittest.TestCase):
         errors = check_claims(tampered_facts)
         self.assertIsInstance(errors, list)
         self.assertTrue(any("verified tool count is 999" in e for e in errors))
+
+        # A changed number of tests must be noticed for every suite
+        for name in facts["test_counts"]:
+            changed = dict(facts, test_counts=dict(facts["test_counts"], **{name: 9999}))
+            self.assertTrue(any(f"'{name}'" in e for e in check_claims(changed)), name)
+        self.assertEqual(check_claims(facts), [])
 
         # Verify symbol citations in documentation are all valid
         symbol_errors = check_symbol_citations()

@@ -1,7 +1,6 @@
 """Plugin lifecycle, discovery, dynamic tool registration, and hash verification."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,18 +42,10 @@ class PluginManager:
         self.broker = broker
 
         # Config directory (human-owned, mounted read-only into container)
-        if config_dir is not None:
-            self.config_dir = Path(config_dir).resolve()
-        else:
-            env_cfg = os.environ.get("SELF_CONFIG_DIR")
-            if env_cfg:
-                self.config_dir = Path(env_cfg).resolve()
-            elif Path("/config").exists() and Path("/config").is_dir():
-                self.config_dir = Path("/config").resolve()
-            elif (self.workspace.parent / "config").exists():
-                self.config_dir = (self.workspace.parent / "config").resolve()
-            else:
-                self.config_dir = (self.workspace / "config").resolve()
+        self.config_dir = (
+            Path(config_dir).resolve() if config_dir is not None
+            else configuration.resolve_config_dir(self.workspace)
+        )
 
         self.config_file = self.config_dir / "plugins.json"
 
@@ -148,7 +139,7 @@ class PluginManager:
 
     def enable_plugin(self, plugin: Plugin) -> bool:
         """Call on_enable hook and activate plugin."""
-        return state_ops.enable_plugin_runtime(
+        enabled = state_ops.enable_plugin_runtime(
             plugin=plugin,
             active_plugins=self.active_plugins,
             vanished_plugins=self.vanished_plugins,
@@ -157,6 +148,10 @@ class PluginManager:
             register_command_fn=self.register_command,
             load_plugin_fn=self.load_plugin,
         )
+        if not enabled:
+            # on_enable may have registered commands before it failed
+            self.unregister_commands_for_plugin(plugin.manifest.name)
+        return enabled
 
     def disable_plugin(self, plugin_or_name: Plugin | str) -> bool:
         """Call on_disable hook and deactivate plugin."""
@@ -297,7 +292,9 @@ class PluginManager:
         """Extract plugin name prefix from namespaced tool."""
         return tool_execution.get_plugin_for_tool(name)
 
-    def execute_plugin_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def execute_plugin_tool(
+        self, name: str, arguments: dict[str, Any], authorized: bool = False
+    ) -> dict[str, Any]:
         """Execute a dynamic plugin tool, or return structured observation if vanished."""
         return tool_execution.execute_plugin_tool_call(
             name=name,
@@ -306,7 +303,7 @@ class PluginManager:
             vanished_plugins=self.vanished_plugins,
             refused_plugins=self.refused_plugins,
             discovered=self.discovered,
-            broker=self.broker,
+            broker=None if authorized else self.broker,
         )
 
     # -------------------------------------------------------------------------

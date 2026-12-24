@@ -12,6 +12,21 @@ from agent.plugins.dev.environment import now_utc
 from agent.prompts.critics import PLUGIN_CRITIC_PROMPT
 
 
+MAX_REVIEW_SOURCE_CHARS = 60_000
+
+
+def collect_sources(draft_dir: Path) -> tuple[str, str]:
+    """Return all of a draft's Python code and all of its test code, one labelled file after another."""
+    code, tests = [], []
+    for path in sorted(draft_dir.rglob("*.py")):
+        rel = path.relative_to(draft_dir)
+        if "__pycache__" in rel.parts:
+            continue
+        text = f"\n--- {rel.as_posix()} ---\n" + path.read_text(encoding="utf-8", errors="replace")
+        (tests if rel.parts[0] == "tests" else code).append(text)
+    return "".join(code), "".join(tests)
+
+
 def build_template_diff(draft_dir: Path) -> str:
     """Generate unified diff of draft directory against starter template."""
     tmpl = _find_template_dir()
@@ -87,18 +102,22 @@ def execute_plugin_review(
     verdict = {"approved": True, "issues": [], "critique": "Static checks passed."}
     if review_call is not None:
         manifest_json = (draft_dir / "plugin.json").read_text(encoding="utf-8", errors="replace")
-        plugin_py = (draft_dir / "plugin.py").read_text(encoding="utf-8", errors="replace") if (draft_dir / "plugin.py").exists() else ""
-        test_py = ""
-        tests_dir = draft_dir / "tests"
-        if tests_dir.exists():
-            for tf in tests_dir.glob("test_*.py"):
-                test_py += f"\n--- {tf.name} ---\n" + tf.read_text(encoding="utf-8", errors="replace")
+        code_text, test_text = collect_sources(draft_dir)
+        if len(code_text) > MAX_REVIEW_SOURCE_CHARS or len(test_text) > MAX_REVIEW_SOURCE_CHARS:
+            # Approving code the critic was not shown would make the review meaningless
+            return {
+                "ok": False,
+                "error": (
+                    f"Draft is too large to review in full: {len(code_text)} characters of code and "
+                    f"{len(test_text)} of tests; the limit for each is {MAX_REVIEW_SOURCE_CHARS}."
+                ),
+            }
 
         prompt_content = json.dumps({
             "plugin_name": clean_name,
             "manifest": manifest_json,
-            "code": plugin_py[:10000],
-            "tests": test_py[:10000],
+            "code": code_text,
+            "tests": test_text,
             "permission_summary": val_res.get("permission_summary"),
         }, ensure_ascii=False)
 

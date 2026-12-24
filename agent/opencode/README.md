@@ -40,7 +40,7 @@ Each provider (`groq`, `google`, `huggingface`) is tracked in one of five states
 - **Transient**: Network or subprocess timeout errors.
 
 ### Probing
-`probe(provider)` executes a trivial headless query (`opencode run --auto --standalone "reply with the single word OK"`) with a 45-second timeout. Probes are cheap and represent the **only** mechanism that restores a throttled or probe-due provider to `available`.
+`probe(provider)` executes a trivial headless query (`opencode run --auto --standalone "reply with the single word OK"`) with a 45-second timeout, in an empty temporary directory, with the same minimal environment and unprivileged user as a delegation. Probes are cheap and represent the **only** mechanism that restores a throttled or probe-due provider to `available`.
 
 ---
 
@@ -71,7 +71,7 @@ Opencode is restricted to writing only within pre-approved directory roots:
 - `workspace/plugins`
 - `workspace/scratch`
 
-After opencode finishes, `SandboxManager.check_scope()` compares the sandbox against the initial manifest. If any file outside the allowed roots was created, modified, or deleted, the delegation status is set to `rejected_scope` and all changes are discarded.
+After opencode finishes, `SandboxManager.check_scope()` compares the sandbox against the initial manifest. If any file outside the delegation's `target_dirs` was created, modified, or deleted, the delegation status is set to `rejected_scope` and all changes are discarded. A symbolic link is never followed and is always rejected.
 
 ### Process Privilege Drop
 When Self runs as `root` in a POSIX container (e.g. Docker), the subprocess execution drops privileges to the unprivileged `opencode` user (`user="opencode"`).
@@ -116,7 +116,7 @@ Delegates a scoped task to opencode in a sandbox.
 - **Parameters**:
   - `spec` *(string, required)*: Detailed specification of the task.
   - `route_reasons` *(string, required)*: Free text explaining why Self chose to delegate instead of writing the code directly.
-  - `target_dirs` *(list of strings, required)*: Subdirectories opencode is permitted to modify (must fall under allowed roots).
+  - `target_dirs` *(list of strings, required)*: Subdirectories opencode is permitted to modify (must fall under allowed roots). Changes elsewhere are rejected.
   - `acceptance_check` *(string, required)*: Shell command string that must exit 0 in the sandbox for the delegation to be accepted.
   - `model` *(string, optional)*: Explicit `provider/model` override.
   - `timeout_seconds` *(integer, optional)*: Subprocess wall-clock timeout (default: 1800s / 30 min).
@@ -127,14 +127,15 @@ Delegates a scoped task to opencode in a sandbox.
   4. Multi-provider fallback: On 429/quota failure, marks provider throttled and tries next candidate.
   5. On process exit 0, runs scope check. If out-of-scope files were modified -> `rejected_scope`.
   6. Runs `acceptance_check` inside the sandbox. If fails -> `check_failed`.
+     `STOP` ends the delegation at any step with status `stopped`.
   7. If check passes -> marks status `completed`, leaves sandbox intact, and returns `delegation_id`. Files are **not** yet copied to the real repo.
 
 ### `apply_delegation` (Permission L2)
 Merges a completed delegation into the real repository tree:
-1. Re-checks scope and detects collisions.
+1. Re-checks the sandbox, and refuses if it changed after acceptance or if the real files changed since the sandbox was made.
 2. Copies added and modified files atomically to the real tree.
-3. Re-runs `acceptance_check` against the **real tree** to verify context integrity.
-4. If the real-tree check fails, performs an immediate rollback and returns `apply_failed`.
+3. Re-runs `acceptance_check` against the **real tree**, with an environment that holds no keys.
+4. If the real-tree check fails, restores the previous files and returns an error.
 5. On success, marks delegation applied and cleans up the sandbox.
 
 ### `discard_delegation` (Permission L1)
@@ -149,5 +150,5 @@ All tests use `agent/opencode/tests/fake_opencode.py` to simulate all behavior m
 To run all opencode test suites:
 
 ```bash
-python -m pytest agent/opencode/tests/ -v
+python -m unittest discover -s /opt/agent/opencode/tests -v   # in the container
 ```

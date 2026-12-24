@@ -56,7 +56,11 @@ def execute_plugin_tool_call(
     discovered: dict[str, Plugin],
     broker: Any | None = None,
 ) -> dict[str, Any]:
-    """Execute a dynamic plugin tool, or return structured observation if vanished."""
+    """Execute a dynamic plugin tool, or return structured observation if vanished.
+
+    Pass a broker only if the call has not been authorized yet; asking twice would
+    count the action twice against its rate limit.
+    """
     if is_vanished_or_disabled_tool(name, active_plugins, vanished_plugins, refused_plugins, discovered):
         plugin_name = get_plugin_for_tool(name)
         return {"ok": False, "error": f"tool no longer available: plugin {plugin_name} disabled"}

@@ -52,6 +52,8 @@ services:
         source: ./ab_seed
         target: /opt/ab_seed
         read_only: false
+        bind:
+          create_host_path: true
       - type: bind
         source: ./docker-compose.yml
         target: /opt/eval-compose.yml
@@ -104,7 +106,8 @@ services:
     networks:
       - hardened-net
     depends_on:
-      - egress-proxy
+      egress-proxy:
+        condition: service_healthy
 
   egress-proxy:
     profiles: ["hardened"]
@@ -114,6 +117,11 @@ services:
       dockerfile: Dockerfile
     restart: "no"
     entrypoint: ["python", "/opt/scripts/egress_proxy.py", "--port", "8080", "--allowlist", "/config/egress_allowlist.txt"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
     volumes:
       - type: bind
         source: ./scripts/egress_proxy.py

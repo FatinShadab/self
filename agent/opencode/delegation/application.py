@@ -3,12 +3,19 @@ from __future__ import annotations
 
 import logging
 import shutil
-import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from agent.infra.process_runner import run_process
 from agent.opencode.delegation.records import tail_text
+from agent.opencode.sandbox import (
+    SYMLINK_PREFIX,
+    build_opencode_env,
+    compute_file_hash,
+    compute_manifest,
+    is_within_roots,
+)
 
 logger = logging.getLogger("agent.opencode.delegation.application")
 
@@ -48,15 +55,41 @@ def apply_delegation_to_repo(
     modified = changed_files.get("modified", [])
     deleted = changed_files.get("deleted", [])
 
-    allowed_normalized = [r.replace("\\", "/").strip("/") for r in allowed_roots]
     for fpath in added + modified + deleted:
-        norm_f = fpath.replace("\\", "/").strip("/")
-        if not any(norm_f == root or norm_f.startswith(f"{root}/") for root in allowed_normalized):
+        if not is_within_roots(fpath, allowed_roots):
             return {
                 "ok": False,
                 "applied": False,
                 "error": f"Change in '{fpath}' is outside allowed roots; application aborted.",
             }
+
+    # The sandbox must still hold what was checked, and the real files what the work was based on
+    result_hashes = record.get("result_hashes", {})
+    current = compute_manifest(sandbox_path)
+    altered = [
+        f for f in added + modified
+        if f not in current
+        or current[f].startswith(SYMLINK_PREFIX)
+        or (f in result_hashes and current[f] != result_hashes[f])
+    ]
+    if altered:
+        return {
+            "ok": False,
+            "applied": False,
+            "error": f"Sandbox files changed after verification: {altered}; application aborted.",
+        }
+    base_hashes = record.get("base_hashes", {})
+    conflicts = [f for f in added if (workspace / f).exists()]
+    for fpath, base_hash in base_hashes.items():
+        real_file = workspace / fpath
+        if not real_file.is_file() or compute_file_hash(real_file) != base_hash:
+            conflicts.append(fpath)
+    if conflicts:
+        return {
+            "ok": False,
+            "applied": False,
+            "error": f"Real files changed since the delegation started: {conflicts}; application aborted.",
+        }
 
     backups: dict[str, bytes | None] = {}
     for fpath in added:
@@ -93,16 +126,17 @@ def apply_delegation_to_repo(
     check_cmd = record.get("acceptance_check", "")
     if check_cmd:
         try:
-            res = subprocess.run(
-                check_cmd,
-                cwd=str(workspace),
-                capture_output=True,
-                text=True,
+            # This runs code another agent wrote, so it gets none of Self's own keys
+            res = run_process(
+                ["/bin/sh", "-c", check_cmd],
+                cwd=workspace,
                 timeout=check_timeout,
-                shell=True,
+                cap=200_000,
+                env=build_opencode_env(base_env={}),
+                stop_file=workspace / "STOP",
             )
-            check_out = (res.stdout or "") + "\n" + (res.stderr or "")
-            if res.returncode != 0:
+            check_out = res["output"]
+            if res["timed_out"] or res["stopped"] or res["exit_code"] != 0:
                 rollback()
                 logger.warning("Acceptance check failed against real tree; changes rolled back.")
                 try:
@@ -147,6 +181,7 @@ def apply_delegation_to_repo(
                 "error": f"Acceptance check error against real tree: {exc}; changes rolled back.",
             }
 
+    shutil.rmtree(sandbox_path, ignore_errors=True)
     record["applied"] = True
     record["applied_at"] = datetime.now(timezone.utc).isoformat()
     save_record_fn(record)
@@ -188,6 +223,10 @@ def discard_delegation_from_repo(
     sandbox_path = Path(record.get("sandbox_path", ""))
     if sandbox_path.is_dir():
         shutil.rmtree(sandbox_path, ignore_errors=True)
+
+    if record.get("applied"):
+        # The outcome is already recorded as accepted; only the leftovers are removed
+        return {"ok": True, "discarded": False, "delegation_id": delegation_id, "message": "Already applied."}
 
     record["discarded"] = True
     record["discarded_at"] = datetime.now(timezone.utc).isoformat()

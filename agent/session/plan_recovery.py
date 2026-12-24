@@ -1,6 +1,7 @@
 """Plan recovery, normalization, and display formatting for wake sessions."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from agent.learning.plan_statuses import (
@@ -8,6 +9,10 @@ from agent.learning.plan_statuses import (
     visible_plan_items_incl_suspended,
 )
 from agent.session.session import default_plan
+
+
+# Only items about SELF's own token allowance; a goal may mention limits or tokens of other things
+_TOKEN_BLOCKER = re.compile(r"token[\s-]*(?:budget|limit|allowance)|daily[\s-]*(?:budget|limit|allowance)")
 
 
 def visible_plan_items(plan: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -76,7 +81,7 @@ def recover_budget_blocked_plan(
             retained.append(item)
             continue
         details = f"{item.get('step', '')} {item.get('why', '')}".lower()
-        token_item = any(marker in details for marker in ("token", "budget", "limit"))
+        token_item = _TOKEN_BLOCKER.search(details) is not None
         package_item = "installed python packages" in details or "python package inventory" in details
         environment_item = "free disk" in details or "network reachability" in details
 

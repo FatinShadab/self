@@ -62,7 +62,8 @@ def dispatch_tool(runner: Any, name: str, arguments: dict[str, Any]) -> dict[str
         elif name in _DEFINED_TOOL_NAMES or name in _OPENCODE_DISPATCH_NAMES:
             result = getattr(runner, name)(**arguments)
         elif runner.plugins is not None and runner.plugins.is_plugin_tool(name):
-            result = runner.plugins.execute_plugin_tool(name, arguments)
+            # ToolRunner.execute has already asked the broker, if it has one
+            result = runner.plugins.execute_plugin_tool(name, arguments, authorized=runner.broker is not None)
         elif runner.plugins is not None and runner.plugins.is_vanished_or_disabled_tool(name):
             result = runner.plugins.execute_plugin_tool(name, arguments)
         elif "." in name:

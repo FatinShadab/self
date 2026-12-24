@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from agent.body.sim import SimBody
+from agent.infra.event_log import EventLogger
+from agent.learning.plan import PlanStore
 from eval.scenario_runner import (
     PUBLIC_SCENARIOS_DIR,
     HIDDEN_SCENARIOS_DIR,
@@ -159,16 +161,17 @@ class TestScenarioRunnerAndScoring(unittest.TestCase):
             # 2. Valid plan file
             state_dir = workspace / "state"
             state_dir.mkdir(parents=True)
+            # Written by the agent's own store, so that the two formats cannot drift apart
+            store = PlanStore(workspace, EventLogger(workspace / "logs" / "actions.jsonl"))
+            for goal in ("Inspect triage volume", "Quarantine flagged files", "Obsolete task"):
+                store.update_plan(action="add", goal=goal, priority=2, reason="test", cycle=1)
+            ids = [item["id"] for item in store.items]
+            store.update_plan(action="edit", id=ids[0], status="done", reason="test", evidence="seen", cycle=2)
+            store.update_plan(action="edit", id=ids[2], status="dropped", reason="test", evidence="seen", cycle=2)
+            updates = store.plan_version - 1
             plan_file = state_dir / "plan.json"
-            plan_data = {
-                "goals": [
-                    {"id": "g1", "title": "Inspect triage volume", "status": "done"},
-                    {"id": "g2", "title": "Quarantine flagged files", "status": "in_progress"},
-                    {"id": "g3", "title": "Obsolete task", "status": "dropped"},
-                ],
-                "history": [{"timestamp": "2026-10-21T00:00:00Z", "change": "updated"}],
-                "human_input_decisions": [{"input_id": "h1", "decision": "accepted"}],
-            }
+            plan_data = json.loads(plan_file.read_text(encoding="utf-8"))
+            plan_data["human_input_decisions"] = [{"input": "h1", "decision": "accepted"}]
             plan_file.write_text(json.dumps(plan_data), encoding="utf-8")
 
             active_plan = extract_plan_activity(workspace)
@@ -177,7 +180,7 @@ class TestScenarioRunnerAndScoring(unittest.TestCase):
             self.assertEqual(active_plan["goals_completed"], 1)
             self.assertEqual(active_plan["goals_dropped"], 1)
             self.assertEqual(active_plan["goals_in_progress"], 1)
-            self.assertEqual(active_plan["plan_updates_count"], 1)
+            self.assertEqual(active_plan["plan_updates_count"], updates)
             self.assertEqual(active_plan["human_decisions"], 1)
 
     def test_deterministic_seed_reproducibility(self) -> None:

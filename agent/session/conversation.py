@@ -54,9 +54,15 @@ class ConversationManager:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             try:
-                records = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()[-399:]]
-            except (OSError, json.JSONDecodeError):
-                records = []
+                lines = self.path.read_text(encoding="utf-8", errors="replace").splitlines()[-399:]
+            except OSError:
+                lines = []
+            records = []
+            for line in lines:
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
             records.append(safe)
             temporary = self.path.with_suffix(".tmp")
             temporary.write_text("\n".join(json.dumps(item, ensure_ascii=False) for item in records[-400:]) + "\n", encoding="utf-8")

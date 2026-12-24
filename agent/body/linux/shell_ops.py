@@ -52,4 +52,5 @@ def run_container_shell(
         cap=output_cap,
         on_output=on_output,
         on_complete=on_complete,
+        stop_file=workspace / "STOP",
     )

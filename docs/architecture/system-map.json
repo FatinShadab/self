@@ -481,7 +481,7 @@
     {
       "name": "capability_requested",
       "emitters": [
-        "agent/infra/hardening.py:106"
+        "agent/infra/hardening.py:342"
       ],
       "fields": [
         "env_names",
@@ -548,7 +548,7 @@
     {
       "name": "conversation_thread_completed",
       "emitters": [
-        "agent/session/conversation.py:110"
+        "agent/session/conversation.py:119"
       ],
       "fields": [
         "chars",
@@ -558,7 +558,7 @@
     {
       "name": "conversation_thread_failed",
       "emitters": [
-        "agent/session/conversation.py:79"
+        "agent/session/conversation.py:88"
       ],
       "fields": [
         "error_type",
@@ -568,7 +568,7 @@
     {
       "name": "conversation_thread_started",
       "emitters": [
-        "agent/session/conversation.py:70"
+        "agent/session/conversation.py:76"
       ],
       "fields": [
         "chars",
@@ -599,7 +599,7 @@
     {
       "name": "custom_tool_executed",
       "emitters": [
-        "agent/tools/custom/execution.py:34"
+        "agent/tools/custom/execution.py:35"
       ],
       "fields": [
         "exit_code",
@@ -611,9 +611,7 @@
     {
       "name": "cycle_completed",
       "emitters": [
-        "agent/runtime/cycle_runner.py:379",
-        "agent/tests/reporting/test_analyze_run.py:218",
-        "agent/tests/reporting/test_analyze_run.py:219"
+        "agent/runtime/cycle_runner.py:515"
       ],
       "fields": [
         "actions",
@@ -625,7 +623,7 @@
     {
       "name": "cycle_progress",
       "emitters": [
-        "agent/runtime/cycle_runner.py:332"
+        "agent/runtime/cycle_runner.py:353"
       ],
       "fields": [
         "actions",
@@ -636,7 +634,7 @@
     {
       "name": "cycle_started",
       "emitters": [
-        "agent/runtime/cycle_runner.py:140"
+        "agent/runtime/cycle_runner.py:160"
       ],
       "fields": [
         "cycle",
@@ -655,7 +653,7 @@
     {
       "name": "daily_token_budget_blocked",
       "emitters": [
-        "agent/infra/hardening.py:199"
+        "agent/infra/hardening.py:446"
       ],
       "fields": [
         "cap",
@@ -667,7 +665,7 @@
     {
       "name": "daily_token_budget_updated",
       "emitters": [
-        "agent/infra/hardening.py:221"
+        "agent/infra/hardening.py:468"
       ],
       "fields": [
         "cap",
@@ -705,7 +703,7 @@
     {
       "name": "emergency_stop_error",
       "emitters": [
-        "agent/infra/stop_watcher.py:170"
+        "agent/infra/stop_watcher.py:197"
       ],
       "fields": [
         "error"
@@ -781,7 +779,7 @@
     {
       "name": "human_input_decision",
       "emitters": [
-        "agent/learning/plan.py:352"
+        "agent/learning/plan.py:392"
       ],
       "fields": [
         "cycle",
@@ -853,7 +851,7 @@
     {
       "name": "llm_call_attempt",
       "emitters": [
-        "agent/llm/llm.py:156"
+        "agent/llm/llm.py:160"
       ],
       "fields": [
         "model",
@@ -864,7 +862,7 @@
     {
       "name": "llm_call_completed",
       "emitters": [
-        "agent/llm/llm.py:218"
+        "agent/llm/llm.py:222"
       ],
       "fields": [
         "effective_cap",
@@ -882,11 +880,9 @@
     {
       "name": "llm_call_failed",
       "emitters": [
-        "agent/llm/llm.py:174",
-        "agent/tests/soak/harness.py:346"
+        "agent/llm/llm.py:178"
       ],
       "fields": [
-        "cycle",
         "effective_cap",
         "error",
         "error_type",
@@ -899,7 +895,7 @@
     {
       "name": "llm_call_started",
       "emitters": [
-        "agent/llm/llm.py:141"
+        "agent/llm/llm.py:145"
       ],
       "fields": [
         "effective_cap",
@@ -913,7 +909,7 @@
     {
       "name": "llm_key_rotated",
       "emitters": [
-        "agent/llm/llm.py:103"
+        "agent/llm/llm.py:107"
       ],
       "fields": [
         "key_count",
@@ -925,7 +921,7 @@
     {
       "name": "local_ollama_probed",
       "emitters": [
-        "agent/llm/brain_router.py:195"
+        "agent/llm/brain_router.py:208"
       ],
       "fields": [
         "model_count",
@@ -1051,12 +1047,10 @@
         "agent/body/linux/network_ops.py:75",
         "agent/helper_models/probes/official_docs.py:73",
         "agent/helper_models/probes/official_docs.py:63",
-        "agent/llm/brain_router.py:175",
-        "agent/llm/brain_router.py:122",
-        "agent/llm/llm.py:140",
-        "agent/llm/providers/registry.py:118",
-        "agent/tests/infra/test_hardening.py:42",
-        "agent/tests/infra/test_hardening.py:43"
+        "agent/llm/brain_router.py:188",
+        "agent/llm/brain_router.py:130",
+        "agent/llm/llm.py:144",
+        "agent/llm/providers/registry.py:118"
       ],
       "fields": [
         "host",
@@ -1068,7 +1062,7 @@
     {
       "name": "opencode_status_failed",
       "emitters": [
-        "agent/runtime/cycle_runner.py:133"
+        "agent/runtime/cycle_runner.py:153"
       ],
       "fields": [
         "error_type"
@@ -1077,7 +1071,7 @@
     {
       "name": "plan_goals_resumed",
       "emitters": [
-        "agent/learning/plan.py:431"
+        "agent/learning/plan.py:471"
       ],
       "fields": [
         "goal_ids",
@@ -1087,7 +1081,7 @@
     {
       "name": "plan_goals_suspended",
       "emitters": [
-        "agent/learning/plan.py:422"
+        "agent/learning/plan.py:462"
       ],
       "fields": [
         "goal_ids",
@@ -1097,7 +1091,7 @@
     {
       "name": "plan_hygiene_applied",
       "emitters": [
-        "agent/learning/plan.py:408"
+        "agent/learning/plan.py:448"
       ],
       "fields": [
         "cycle",
@@ -1108,7 +1102,7 @@
     {
       "name": "plan_unchanged",
       "emitters": [
-        "agent/learning/plan.py:317",
+        "agent/learning/plan.py:357",
         "agent/learning/plan.py:171"
       ],
       "fields": [
@@ -1124,7 +1118,7 @@
       "name": "plan_updated",
       "emitters": [
         "agent/learning/plan.py:296",
-        "agent/learning/plan.py:364"
+        "agent/learning/plan.py:404"
       ],
       "fields": [
         "cycle",
@@ -1148,7 +1142,7 @@
     {
       "name": "plugin_critic_failed",
       "emitters": [
-        "agent/plugins/dev/review.py:119"
+        "agent/plugins/dev/review.py:138"
       ],
       "fields": [
         "error",
@@ -1167,11 +1161,9 @@
     {
       "name": "plugin_enabled",
       "emitters": [
-        "agent/plugins/lifecycle/state_ops.py:65",
-        "agent/tests/reporting/test_analyze_run.py:217"
+        "agent/plugins/lifecycle/state_ops.py:65"
       ],
       "fields": [
-        "cycle",
         "hash",
         "plugin",
         "version"
@@ -1180,7 +1172,7 @@
     {
       "name": "plugin_hash_mismatch",
       "emitters": [
-        "agent/plugins/lifecycle/sync.py:44"
+        "agent/plugins/lifecycle/sync.py:45"
       ],
       "fields": [
         "actual",
@@ -1193,9 +1185,9 @@
       "emitters": [
         "agent/plugins/lifecycle/discovery.py:25",
         "agent/plugins/lifecycle/discovery.py:29",
-        "agent/plugins/lifecycle/loading.py:60",
-        "agent/plugins/lifecycle/loading.py:81",
-        "agent/plugins/lifecycle/loading.py:107",
+        "agent/plugins/lifecycle/loading.py:80",
+        "agent/plugins/lifecycle/loading.py:95",
+        "agent/plugins/lifecycle/loading.py:116",
         "agent/plugins/lifecycle/state_ops.py:44",
         "agent/plugins/lifecycle/state_ops.py:103"
       ],
@@ -1207,7 +1199,7 @@
     {
       "name": "plugin_project_review",
       "emitters": [
-        "agent/runtime/tool_round.py:80",
+        "agent/runtime/tool_round.py:95",
         "agent/tools/handlers/plan.py:40"
       ],
       "fields": [
@@ -1224,7 +1216,7 @@
     {
       "name": "plugin_promoted",
       "emitters": [
-        "agent/plugins/dev/promotion.py:83"
+        "agent/plugins/dev/promotion.py:87"
       ],
       "fields": [
         "name",
@@ -1258,17 +1250,12 @@
     {
       "name": "plugin_review_completed",
       "emitters": [
-        "agent/plugins/dev/review.py:135",
-        "agent/tests/plugins/test_self_plugins.py:400",
-        "agent/tests/plugins/test_self_plugins.py:651"
+        "agent/plugins/dev/review.py:154"
       ],
       "fields": [
         "approved",
-        "cycles",
         "issues",
-        "name",
-        "score",
-        "tokens"
+        "name"
       ]
     },
     {
@@ -1284,7 +1271,7 @@
     {
       "name": "plugin_tested",
       "emitters": [
-        "agent/plugins/dev/testing.py:96"
+        "agent/plugins/dev/testing.py:97"
       ],
       "fields": [
         "exit_code",
@@ -1297,7 +1284,7 @@
     {
       "name": "plugin_validated",
       "emitters": [
-        "agent/plugins/dev/validation.py:223"
+        "agent/plugins/dev/validation.py:244"
       ],
       "fields": [
         "error_count",
@@ -1308,7 +1295,7 @@
     {
       "name": "provider_backoff",
       "emitters": [
-        "agent/llm/brain_router.py:155"
+        "agent/llm/brain_router.py:168"
       ],
       "fields": [
         "detail",
@@ -1329,7 +1316,7 @@
     {
       "name": "provider_call_attempt",
       "emitters": [
-        "agent/llm/brain_router.py:125"
+        "agent/llm/brain_router.py:132"
       ],
       "fields": [
         "model",
@@ -1349,7 +1336,7 @@
     {
       "name": "provider_call_completed",
       "emitters": [
-        "agent/llm/brain_router.py:146"
+        "agent/llm/brain_router.py:159"
       ],
       "fields": [
         "input_tokens",
@@ -1362,7 +1349,7 @@
     {
       "name": "provider_call_failed",
       "emitters": [
-        "agent/llm/brain_router.py:140"
+        "agent/llm/brain_router.py:152"
       ],
       "fields": [
         "error",
@@ -1373,7 +1360,7 @@
     {
       "name": "provider_call_unavailable",
       "emitters": [
-        "agent/llm/brain_router.py:136"
+        "agent/llm/brain_router.py:148"
       ],
       "fields": [
         "error",
@@ -1499,11 +1486,9 @@
     {
       "name": "repeated_tool_action_blocked",
       "emitters": [
-        "agent/runtime/tool_round.py:53",
-        "agent/tests/reporting/test_analyze_run.py:214"
+        "agent/runtime/tool_round.py:68"
       ],
       "fields": [
-        "cycle",
         "tool"
       ]
     },
@@ -1520,7 +1505,7 @@
     {
       "name": "run_completed",
       "emitters": [
-        "agent/runtime/cycle_runner.py:429"
+        "agent/runtime/cycle_runner.py:605"
       ],
       "fields": [
         "iterations",
@@ -1531,8 +1516,8 @@
     {
       "name": "run_failed",
       "emitters": [
-        "agent/runtime/cycle_runner.py:303",
-        "agent/runtime/loop.py:257"
+        "agent/runtime/cycle_runner.py:323",
+        "agent/runtime/loop.py:267"
       ],
       "fields": [
         "error",
@@ -1543,7 +1528,7 @@
     {
       "name": "run_no_progress",
       "emitters": [
-        "agent/runtime/cycle_runner.py:419"
+        "agent/runtime/cycle_runner.py:595"
       ],
       "fields": [
         "cycle",
@@ -1553,7 +1538,7 @@
     {
       "name": "run_started",
       "emitters": [
-        "agent/runtime/cycle_runner.py:60"
+        "agent/runtime/cycle_runner.py:67"
       ],
       "fields": [
         "curriculum",
@@ -1569,8 +1554,8 @@
     {
       "name": "run_stopped",
       "emitters": [
-        "agent/runtime/cycle_runner.py:99",
-        "agent/runtime/loop.py:253",
+        "agent/runtime/cycle_runner.py:119",
+        "agent/runtime/loop.py:263",
         "agent/runtime/stop_control.py:22",
         "agent/runtime/stop_control.py:26",
         "agent/runtime/stop_control.py:30"
@@ -1666,16 +1651,6 @@
       "fields": []
     },
     {
-      "name": "shell_harness_deletion_attempt",
-      "emitters": [
-        "agent/tests/prompts/test_env_agnostic_prompts.py:655"
-      ],
-      "fields": [
-        "can_delete",
-        "shell_result"
-      ]
-    },
-    {
       "name": "sim_body_action",
       "emitters": [
         "agent/body/simulation/dispatch.py:56"
@@ -1691,7 +1666,7 @@
     {
       "name": "stale_budget_plan_recovered",
       "emitters": [
-        "agent/session/plan_recovery.py:100"
+        "agent/session/plan_recovery.py:105"
       ],
       "fields": [
         "available_daily_tokens"
@@ -1710,7 +1685,7 @@
     {
       "name": "stop_watcher_panic_triggered",
       "emitters": [
-        "agent/infra/stop_watcher.py:129"
+        "agent/infra/stop_watcher.py:132"
       ],
       "fields": [
         "reason"
@@ -1719,28 +1694,28 @@
     {
       "name": "stop_watcher_paused",
       "emitters": [
-        "agent/infra/stop_watcher.py:145"
+        "agent/infra/stop_watcher.py:172"
       ],
       "fields": []
     },
     {
       "name": "stop_watcher_reset",
       "emitters": [
-        "agent/infra/stop_watcher.py:138"
+        "agent/infra/stop_watcher.py:165"
       ],
       "fields": []
     },
     {
       "name": "stop_watcher_resumed",
       "emitters": [
-        "agent/infra/stop_watcher.py:151"
+        "agent/infra/stop_watcher.py:178"
       ],
       "fields": []
     },
     {
       "name": "stop_watcher_signal_received",
       "emitters": [
-        "agent/infra/stop_watcher.py:77"
+        "agent/infra/stop_watcher.py:79"
       ],
       "fields": [
         "signal"
@@ -1749,14 +1724,14 @@
     {
       "name": "stop_watcher_started",
       "emitters": [
-        "agent/infra/stop_watcher.py:88"
+        "agent/infra/stop_watcher.py:90"
       ],
       "fields": []
     },
     {
       "name": "stop_watcher_stop_triggered",
       "emitters": [
-        "agent/infra/stop_watcher.py:118"
+        "agent/infra/stop_watcher.py:121"
       ],
       "fields": [
         "reason"
@@ -1765,7 +1740,7 @@
     {
       "name": "stop_watcher_stopped",
       "emitters": [
-        "agent/infra/stop_watcher.py:97"
+        "agent/infra/stop_watcher.py:99"
       ],
       "fields": []
     },
@@ -1774,29 +1749,23 @@
       "emitters": [
         "agent/llm/client/budget.py:105",
         "agent/llm/client/budget.py:95",
-        "agent/llm/client/budget.py:85",
-        "agent/tests/reporting/test_analyze_run.py:215",
-        "agent/tests/reporting/test_analyze_run.py:216",
-        "agent/tests/reporting/test_report.py:21"
+        "agent/llm/client/budget.py:85"
       ],
       "fields": [
         "call_input_tokens",
         "call_output_tokens",
-        "cycle",
         "daily_token_budget",
         "max_output_tokens",
         "reason",
         "reserved_tokens",
         "tokens_released",
         "tokens_used",
-        "total_tokens",
         "usage_known"
       ]
     },
     {
       "name": "tool_call",
       "emitters": [
-        "agent/tests/identity/test_identity.py:70",
         "agent/tools/execution/call_logging.py:32"
       ],
       "fields": [
@@ -1807,7 +1776,7 @@
     {
       "name": "tool_creation_failed",
       "emitters": [
-        "agent/tools/custom/creation.py:330"
+        "agent/tools/custom/creation.py:331"
       ],
       "fields": [
         "attempt",
@@ -1833,7 +1802,7 @@
     {
       "name": "tool_failure_lesson",
       "emitters": [
-        "agent/tools/custom/creation.py:351"
+        "agent/tools/custom/creation.py:352"
       ],
       "fields": []
     },
@@ -1861,10 +1830,7 @@
     {
       "name": "tool_registered",
       "emitters": [
-        "agent/tests/plugins/test_self_plugins.py:623",
-        "agent/tests/plugins/test_self_plugins.py:646",
-        "agent/tests/reporting/test_report.py:22",
-        "agent/tools/custom/creation.py:300"
+        "agent/tools/custom/creation.py:301"
       ],
       "fields": [
         "attempts",
@@ -1880,7 +1846,6 @@
     {
       "name": "tool_result",
       "emitters": [
-        "agent/tests/identity/test_identity.py:71",
         "agent/tools/execution/call_logging.py:38"
       ],
       "fields": [
@@ -1906,7 +1871,7 @@
     {
       "name": "tool_test",
       "emitters": [
-        "agent/tools/custom/creation.py:243"
+        "agent/tools/custom/creation.py:244"
       ],
       "fields": [
         "attempt",

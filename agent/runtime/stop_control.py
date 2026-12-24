@@ -68,7 +68,7 @@ def request_daily_budget_action(workspace: Path, logger: EventLogger) -> None:
                     "1. Increase `SELF_MAX_TOKENS_PER_DAY` in `.env`, then recreate the container.",
                     "2. If the provider itself is rate-limited or unavailable, add another value to `OLLAMA_API_KEYS` or add a backup provider key such as `ANTHROPIC_API_KEYS` to `.env` and configure that provider.",
                     "",
-                    "Never paste an API key into the chat or this file. Edit the host-side `.env` yourself, then remove this file; SELF will resume automatically. Recreate the container only if the changed environment variable is not visible to the running process.",
+                    "Never paste an API key into the chat or this file. Edit the host-side `.env` yourself, then recreate the container: a running container does not see changes to `.env`. If you change nothing, SELF continues by itself when the daily limit resets at 00:00 UTC. Removing this file alone does not resume it.",
                     "A backup API key does not bypass SELF's own daily ledger; it is for provider-side failures or quota limits.",
                     "",
                 ]

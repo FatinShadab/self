@@ -2,12 +2,37 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from agent.plugins.lifecycle.hashing import compute_plugin_hash
 from agent.plugins.lifecycle.models import Plugin
+
+
+def resolve_config_dir(workspace: Path) -> Path:
+    """Locate the human-owned config directory for a workspace."""
+    env_cfg = os.environ.get("SELF_CONFIG_DIR")
+    if env_cfg:
+        return Path(env_cfg).resolve()
+    for candidate in (Path("/config"), workspace.parent / "config"):
+        if candidate.is_dir():
+            return candidate.resolve()
+    return (workspace / "config").resolve()
+
+
+def _read_config_for_update(config_file: Path) -> dict[str, Any]:
+    """Read the config, refusing to replace a file that exists but cannot be parsed."""
+    if config_file.exists():
+        try:
+            data = json.loads(config_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{config_file} is not valid JSON ({exc}); correct it first.") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("plugins", {}), dict):
+            raise ValueError(f"{config_file} must hold an object with a 'plugins' object; correct it first.")
+        return data
+    return {"plugins": {}}
 
 
 def read_config(config_file: Path) -> dict[str, Any]:
@@ -43,7 +68,7 @@ def enable_by_human(
         raise ValueError(f"Plugin '{name}' not found in shipped or workspace plugin directories.")
 
     plugin_hash = compute_plugin_hash(plugin.plugin_dir)
-    cfg = read_config(config_file)
+    cfg = _read_config_for_update(config_file)
     plugins_cfg = cfg.setdefault("plugins", {})
     previous = plugins_cfg.get(name, {})
     plugins_cfg[name] = {
@@ -62,7 +87,7 @@ def disable_by_human(
     name: str,
 ) -> dict[str, Any]:
     """Disable a plugin on behalf of human operator."""
-    cfg = read_config(config_file)
+    cfg = _read_config_for_update(config_file)
     plugins_cfg = cfg.setdefault("plugins", {})
     if name in plugins_cfg:
         plugins_cfg[name]["enabled"] = False

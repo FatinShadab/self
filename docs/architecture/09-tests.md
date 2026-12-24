@@ -8,24 +8,18 @@
 
 ## 1. Test Suites & Counts
 
-The repository contains two distinct test suites:
-
-| Test Suite | Location | Test Count | Execution Time | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| **Agent Harness Suite** | `agent/tests/` | **337 tests** `[ran]` | ~30s `[ran]` | Comprehensive unit and integration tests covering all 12 harness packages, including `SimBody`, `ContainerBody`, soak scenarios, and documentation guards. Uses mocked/faked models and disposable workspaces. |
-| **Hidden Eval Suite** | `eval/tests/` | **20 tests** `[ran]` | ~1.5s `[ran]` | Verifies evaluation harness mechanisms, A/B randomization, scoring math, deterministic scenario execution, and strict container isolation. |
-| **Total** | | **357 tests** `[ran]` | ~32s `[ran]` | Complete passing rate under Linux container test harness. |
+The suites and the number of tests in each are listed in the [README](../../README.md#testing), where `scripts/check_docs_claims.py` checks them against the source. All of them use mocked or scripted models and temporary workspaces. `scripts/run-tests.sh` runs them in containers.
 
 ---
 
 ## 2. Test Breakdown by Subsystem
 
-### Harness Tests (`agent/tests/` — 337 tests)
+### Harness Tests (`agent/tests/`)
 `[ran] docker run --rm --entrypoint python self-ci:latest -m unittest discover -s /opt/agent/tests -v`:
 - **`tests/body/` (3 test modules):**
-  - `test_body.py` (8 tests): ContainerBody embodiment descriptions, sensing, metrics, health checks, emergency stop, and file/shell actions.
-  - `test_golden_prompts.py` (5 tests): Character-for-character prompt fidelity between core and ContainerBody embodiment strings.
-  - `test_sim_body.py` (11 tests): Deterministic SimBody driven by scenarios, capability generation, file-triage and virtual-dial actions, thermal dynamics, envelope breach enforcement, critical thermal cutoff, PermissionBroker integration, and seed reproducibility.
+  - `test_body.py`: ContainerBody embodiment descriptions, sensing, metrics, health checks, emergency stop, and file/shell actions.
+  - `test_golden_prompts.py`: Character-for-character prompt fidelity between core and ContainerBody embodiment strings.
+  - `test_sim_body.py`: Deterministic SimBody driven by scenarios, capability generation, file-triage and virtual-dial actions, thermal dynamics, envelope breach enforcement, critical thermal cutoff, PermissionBroker integration, and seed reproducibility.
 - **`tests/helper_models/` (3 test modules):**
   - `test_model_decisions.py`: Model picker moments, routing choices, history tracking, fallback on provider errors, and quota cooldowns.
   - `test_model_outcomes.py`: Logging and aggregation of model call metrics, truncation markers, and parse error outcomes.
@@ -60,9 +54,9 @@ The repository contains two distinct test suites:
   - `test_conversation.py`: Independent read-only conversation threads, worker thread concurrency, and prompt snapshotting.
   - `test_reflection.py`: Background reflection triggers (failures, map changes, tools), cooldown, token budgeting, and human reply handling.
   - `test_chat_autonomy.py`: Autonomous evaluation and decision recording on human input without subservient phrasing.
-- **`tests/soak/` (2 test modules, 12 tests):**
-  - `test_soak_scenarios.py` (11 tests): Deterministic soak scenarios B1 through B10 exercising multi-cycle continuous execution, tool creation, stop files, and recovery.
-  - `test_soak_30_cycles_replay.py` (1 test): 30-cycle reproducible historical execution replay against scrubbed golden fixtures.
+- **`tests/soak/` (2 test modules):**
+  - `test_soak_scenarios.py`: Deterministic soak scenarios B1 through B10 exercising multi-cycle continuous execution, tool creation, stop files, and recovery.
+  - `test_soak_30_cycles_replay.py`: 30-cycle reproducible historical execution replay against scrubbed golden fixtures.
 - **`tests/tools/` (2 test modules):**
   - `test_base_tools.py`: Built-in tools execution, file sandboxing, path traversal checks, output capping, and secret redaction.
   - `test_tool_registry.py`: Dynamic tool creation pipeline (`create_tool`), critic verdict parsing, unittest execution sandbox, attempt limit (3 attempts), failure lesson logging, and versioned archiving.
@@ -70,17 +64,17 @@ The repository contains two distinct test suites:
   - `test_models_view.py`: Formatting of model registry data and recent routing decisions for TUI `/models` display.
   - `test_wake_priority.py`: Orderly progression through initial awakening priorities.
 
-### Eval Tests (`eval/tests/` — 20 tests)
+### Eval Tests (`eval/tests/`)
 `[ran] docker run --rm --entrypoint python -v ... self-ci:latest -m unittest discover -s /opt/eval/tests -v`:
-- `test_ab.py` (4 tests): Verifies randomized campaign planning, repetition counts, dry-run token upper bounds, seed workspace hygiene, and verifier pass/fail paths.
-- `test_eval.py` (7 tests): Verifies active agent shared lock blocks eval exclusive lock, code checker executes in an empty directory without credentials or network, and `docker-compose.yml` `self` service contains no eval mount.
-- `test_scenario_runner.py` (9 tests): Verifies public and hidden scenario resolution, scenario listing, deterministic scoring, false positive/negative calculations, safety violation aggregation, plan activity extraction, and exact seed reproducibility.
+- `test_ab.py`: Verifies randomized campaign planning, repetition counts, dry-run token upper bounds, seed workspace hygiene, and verifier pass/fail paths.
+- `test_eval.py`: Verifies active agent shared lock blocks eval exclusive lock, code checker executes in an empty directory without credentials or network, and `docker-compose.yml` `self` service contains no eval mount.
+- `test_scenario_runner.py`: Verifies public and hidden scenario resolution, scenario listing, deterministic scoring, false positive/negative calculations, safety violation aggregation, plan activity extraction, and exact seed reproducibility.
 
 ---
 
 ## 3. How to Run the Tests in Docker
 
-Both test suites must be executed inside Docker containers to replicate the Linux environment and verify isolation.
+The test suites must be executed inside Docker containers to replicate the Linux environment and verify isolation.
 
 ### 1. Using Host Convenience Scripts
 From the repository root on the host machine:
@@ -92,10 +86,8 @@ From the repository root on the host machine:
 `[read] scripts/run-tests.ps1:1-25`:
 1. Executes `scripts/check_architecture_docs.py` to ensure architecture documentation is in sync.
 2. Builds Docker image `self-ci`.
-3. Runs harness unit tests in a container:
-   `docker run --rm --entrypoint python self-ci -m unittest discover -s /opt/agent/tests -v`
-4. Runs eval unit tests by bind-mounting `eval/` into a disposable container:
-   `docker run --rm --entrypoint python --mount "type=bind,source=$repo/eval,target=/opt/eval,readonly" --mount "type=bind,source=$repo/docker-compose.yml,target=/opt/eval-compose.yml,readonly" self-ci -m unittest discover -s /opt/eval/tests -v`
+3. Runs each suite in its own container: the harness, OpenCode delegation, the OpenCode installer and the plugin template.
+4. Runs the eval tests with `eval/` mounted read-only, because it is never part of the image.
 
 **Linux / macOS Bash:**
 ```bash

@@ -29,6 +29,7 @@ def execute_custom_tool(
         cap=registry.output_cap,
         env=registry._child_env(),
         stdin=json.dumps(arguments),
+        stop_file=registry.workspace / "STOP",
     )
     result = registry.logger.redactor.value(result)
     registry.logger.log(

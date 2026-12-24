@@ -18,20 +18,18 @@ def parse_reset_time(output_text: str) -> float | None:
         except ValueError:
             pass
 
-    # Pattern: retry in 30s, try again in 2m, retry after 1h
-    m = re.search(
-        r"(?:retry|try again|wait)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(s|sec|seconds?|m|min|minutes?|h|hr|hours?)",
-        text,
-    )
+    # Pattern: retry in 30s, try again in 7m30.5s, retry after 1h
+    part = r"(\d+(?:\.\d+)?)\s*(milliseconds?|ms|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])"
+    m = re.search(rf"(?:retry|try again|wait)\s+(?:in|after)\s+((?:{part}\s*)+)", text)
     if m:
-        val = float(m.group(1))
-        unit = m.group(2)
-        if unit.startswith("s"):
-            return val
-        if unit.startswith("m"):
-            return val * 60.0
-        if unit.startswith("h"):
-            return val * 3600.0
+        total = 0.0
+        for value, unit in re.findall(part, m.group(1)):
+            if unit.startswith(("ms", "milli")):
+                scale = 0.001
+            else:
+                scale = {"s": 1.0, "m": 60.0, "h": 3600.0}[unit[0]]
+            total += float(value) * scale
+        return total
 
     # Pattern: \d+s remaining / until retry
     m = re.search(r"(\d+(?:\.\d+)?)\s*s(?:econds)?\s*(?:remaining|until retry)", text)
@@ -54,6 +52,10 @@ def classify_failure(exit_code: int, output_text: str) -> str:
 
     text = (output_text or "").lower()
 
+    def has_code(code: str) -> bool:
+        """Match an HTTP status as a whole number, not as digits of a larger one."""
+        return re.search(rf"(?<![\d.]){code}(?![\d.]*\d)", text) is not None
+
     # 1. Invalid API Key / Unauthorized (401, 403, invalid key)
     if any(
         phrase in text
@@ -65,10 +67,8 @@ def classify_failure(exit_code: int, output_text: str) -> str:
             "invalid token",
             "authentication failed",
             "forbidden",
-            "401",
-            "403",
         )
-    ):
+    ) or has_code("401") or has_code("403"):
         return "invalid_key"
 
     # 2. Daily Quota / Billing Exceeded
@@ -91,7 +91,6 @@ def classify_failure(exit_code: int, output_text: str) -> str:
     if any(
         phrase in text
         for phrase in (
-            "429",
             "rate limit",
             "ratelimit",
             "rate_limit",
@@ -100,7 +99,7 @@ def classify_failure(exit_code: int, output_text: str) -> str:
             "resource_exhausted",
             "overloaded",
         )
-    ):
+    ) or has_code("429"):
         return "throttled"
 
     # Default to transient error (network, timeouts, server 5xx)

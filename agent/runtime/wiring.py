@@ -129,7 +129,7 @@ def wire_loop_collaborators(
     tools.plan_store = plan_store
     tools.review_call = budgeted_llm.call
 
-    brain_router = BrainRouter(config.workspace, logger)
+    brain_router = BrainRouter(config.workspace, logger, daily_ledger=daily_ledger)
     tools.brain_router = brain_router
 
     capabilities = CapabilityRequests(config.workspace, logger)

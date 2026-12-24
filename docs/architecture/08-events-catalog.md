@@ -10,7 +10,7 @@
 
 All events in SELF are emitted via `EventLogger.log(event_type, **kwargs)` and appended as newline-delimited JSON (JSONL) records to `workspace/logs/actions.jsonl` `[read] agent/infra/event_log.py:90-115`. Every record automatically includes an ISO 8601 UTC timestamp `ts` and the event identifier `event`.
 
-This catalog documents all **135** unique event types statically found across the codebase.
+This catalog documents all **141** unique event types statically found across the codebase.
 
 ---
 
@@ -24,6 +24,8 @@ This catalog documents all **135** unique event types statically found across th
 | `action_denied` | `[read] agent/infra/permission_broker.py:296`<br>`[read] agent/infra/permission_broker.py:318`<br>`[read] agent/infra/permission_broker.py:346` | `action`, `level`, `reason`, `source` | An action request was denied by permission policy, broker panic state, or rate limit. |
 | `action_executed` | `[read] agent/infra/permission_broker.py:386` | `action`, `dry_run`, `duration_ms`, `error`, `level`, `reversible`, `source`, `success` | Post-execution outcome and metrics recorded by permission broker for an authorized action. |
 | `action_requested` | `[read] agent/infra/permission_broker.py:268` | `action`, `dry_run`, `level`, `reversible`, `source` | An incoming action request submitted to the permission broker for authorization. |
+| `action_undo_failed` | `[read] agent/infra/permissions/broker.py:93` | `action`, `error` | Undoing a reversible action failed. |
+| `action_undone` | `[read] agent/infra/permissions/broker.py:89` | `action`, `status` | A reversible action was undone through its registered hook. |
 | `agent_step` | `[read] agent/runtime/loop.py:303` | `message` | A text message chunk emitted by the agent model during a cycle. |
 | `assumed_output_ceiling` | `[read] agent/llm/model_registry.py:296` | `ceiling`, `model`, `reason` | Logged when using fallback maximum output ceiling for an unconfigured model. |
 | `broker_panic` | `[read] agent/infra/permission_broker.py:407` | `reason` | Permission broker entered panic mode due to consecutive denials or execution failures. |
@@ -40,14 +42,19 @@ This catalog documents all **135** unique event types statically found across th
 | `curriculum_proposed` | `[read] agent/learning/learning.py:294` | `difficulty`, `task` | A curriculum practice task was selected based on recent successes. |
 | `custom_tool_executed` | `[read] agent/tools/tool_registry.py:441` | `exit_code`, `name`, `timed_out`, `version` | An agent-created custom tool was executed via tool_worker. |
 | `cycle_completed` | `[read] agent/runtime/loop.py:630` | `actions`, `cycle`, `report`, `tokens_used` | An autonomous exploration cycle finished with report, actions, and spend. |
+| `cycle_progress` | `[read] agent/runtime/cycle_runner.py:353` | `actions`, `cycle`, `goal` | Periodic progress of a running cycle. |
+| `cycle_started` | `[read] agent/runtime/cycle_runner.py:160` | `cycle`, `goal` | A cycle started with the given goal. |
 | `daily_budget_human_request_created` | `[read] agent/runtime/loop.py:273` | `path` | A HUMAN_REQUEST.md was created asking operator to resolve budget pause. |
 | `daily_token_budget_blocked` | `[read] agent/infra/hardening.py:86` | `cap`, `requested`, `reserved`, `used` | A model call was blocked because it would exceed the daily token limit. |
 | `daily_token_budget_updated` | `[read] agent/infra/hardening.py:108` | `cap`, `reserved`, `used` | The daily token budget recorded updated token spending and reservations. |
 | `daily_token_limit_paused` | `[read] agent/runtime/loop.py:279` | `session_id` | The autonomous loop paused waiting for the daily token budget to reset. |
 | `daily_token_limit_resumed` | `[read] agent/runtime/loop.py:283` | `session_id` | The autonomous loop resumed after daily token budget became available. |
 | `editable_self_layer_initialized` | `[read] agent/identity/identity.py:222` | `path` | The writable extension layer /home/entity/self was initialized. |
+| `emergency_stop_error` | `[read] agent/infra/stop_watcher.py:197` | `error` | The body's emergency stop raised an error. |
+| `environment_facts_staled` | `[read] agent/learning/store/environment_map.py:133` | `body_or_plugin`, `keys` | Facts tied to a changed body or plugin were marked stale. |
 | `environment_map_initialized` | `[read] agent/learning/learning.py:79` | `entries` | The verified environment map state/map.json was initialized with base facts. |
 | `environment_map_updated` | `[read] agent/learning/learning.py:156` | `keys`, `source` | New verified environment facts were written to state/map.json. |
+| `extension_loaded` | `[read] agent/infra/untrusted.py:109` | `chars`, `critic_checked`, `subpath`, `test_verified` | The agent's own prompt extension was loaded, with its check results. |
 | `first_awakening_stage_completed` | `[read] agent/identity/identity.py:235` | `session_id`, `stage` | One of the five first-awakening initialization stages finished. |
 | `handoff_compacted` | `[read] agent/session/session.py:198` | `overflow_path` | A handoff dictionary exceeding 6,000 characters was truncated with overflow archived. |
 | `handoff_recovered_from_backup` | `[read] agent/session/session.py:103` | *none* | A corrupt handoff.json was safely restored from handoff_last_good.json. |
@@ -57,6 +64,7 @@ This catalog documents all **135** unique event types statically found across th
 | `identity_changed` | `[read] agent/identity/identity.py:132` | `change`, `session_id` | An identity change was recorded in state/identity_log.md. |
 | `identity_context_fallback` | `[read] agent/runtime/loop.py:337` | `error_type` | Fallback identity context was used because identity state failed to load. |
 | `identity_initialized` | `[read] agent/identity/identity.py:206` | `session_id` | Default identity.json was initialized for a new entity. |
+| `initial_orientation_sensed` | `[read] agent/identity/identity.py:197` | `mode`, `telemetry` | The first reading of the body was taken for a new identity. |
 | `llm_call_attempt` | `[read] agent/llm/llm.py:291` | `model`, `provider`, `provider_call_number` | An LLM API request was attempted with retry counter and provider details. |
 | `llm_call_completed` | `[read] agent/llm/llm.py:353` | `effective_cap`, `input_tokens`, `latency_ms`, `max_output_tokens`, `model`, `output_tokens`, `provider`, `stop_reason`, `total_tokens`, `truncated` | An LLM API request finished successfully with measured tokens and latency. |
 | `llm_call_failed` | `[read] agent/llm/llm.py:309` | `effective_cap`, `error`, `error_type`, `model`, `provider`, `retry_attempt`, `retryable` | An LLM API request failed with error type and retryability classification. |
@@ -74,6 +82,9 @@ This catalog documents all **135** unique event types statically found across th
 | `name_context_resolved` | `[read] agent/identity/identity.py:527` | `name`, `source`, `status` | A name was classified into mythological, fictional, or style context. |
 | `narration` | `[read] agent/infra/event_log.py:107` | `message` | A plain-language narration message emitted by the agent. |
 | `network_request` | `[read] agent/helper_models/model_probe.py:129`<br>`[read] agent/helper_models/model_probe.py:124`<br>`[read] agent/llm/brain_router.py:175`<br>*(+6 more)* | `host`, `method`, `path`, `purpose` | An HTTP request was initiated with host and path logged (query stripped). |
+| `opencode_status_failed` | `[read] agent/runtime/cycle_runner.py:153` | `error_type` | The OpenCode status could not be read during a cycle. |
+| `plan_goals_resumed` | `[read] agent/learning/plan.py:471` | `goal_ids`, `plugin` | Goals of a re-enabled plugin became active again. |
+| `plan_goals_suspended` | `[read] agent/learning/plan.py:462` | `goal_ids`, `plugin` | Goals of a disabled plugin were suspended. |
 | `plan_hygiene_applied` | `[read] agent/learning/plan.py:574` | `cycle`, `diff`, `plan_version` | Completed and dropped goals were cleaned from state/plan.json. |
 | `plan_unchanged` | `[read] agent/learning/plan.py:444`<br>`[read] agent/learning/plan.py:300` | `cycle`, `diff`, `evidence`, `plan_version`, `reason`, `source` | The agent (source='agent') or harness fallback (source='harness_auto') affirmed that the existing plan remains valid. |
 | `plan_updated` | `[read] agent/learning/plan.py:381` | `cycle`, `diff`, `evidence`, `plan_version`, `reason` | The agent modified state/plan.json citing evidence and reasons. |
@@ -112,6 +123,7 @@ This catalog documents all **135** unique event types statically found across th
 | `report_generated` | `[read] agent/reporting/report.py:224` | `memories`, `since` | A markdown activity summary report was generated. |
 | `run_completed` | `[read] agent/runtime/loop.py:661` | `iterations`, `reason`, `tokens_used` | An autonomous loop run finished with completed iterations and stop reason. |
 | `run_failed` | `[read] agent/runtime/loop.py:748`<br>`[read] agent/runtime/loop.py:554` | `error`, `error_type`, `provider_error` | An autonomous loop run failed with an unhandled exception. |
+| `run_no_progress` | `[read] agent/runtime/cycle_runner.py:595` | `cycle`, `goal` | The run stopped because the same result repeated without progress. |
 | `run_started` | `[read] agent/runtime/loop.py:400` | `curriculum`, `daily_token_budget`, `goal`, `max_iterations`, `max_wall_clock_seconds`, `resumed_from_checkpoint`, `task`, `token_budget` | An autonomous loop run started with goal and limits. |
 | `run_stopped` | `[read] agent/runtime/loop.py:233`<br>`[read] agent/runtime/loop.py:744`<br>`[read] agent/runtime/loop.py:435` | `reason` | An autonomous loop run stopped due to signal, STOP file, or human request. |
 | `self_notes_rewritten` | `[read] agent/learning/learning.py:268` | `chars` | Working notes in state/self_notes.md were updated. |
@@ -123,8 +135,17 @@ This catalog documents all **135** unique event types statically found across th
 | `session_started` | `[read] agent/session/session.py:124` | `recovered_crash`, `recovered_handoff_backup`, `session_id` | A new wake session started with unique session id. |
 | `session_summary` | `[read] agent/ui/wake.py:1484` | `message` | Summary text of session achievements emitted at session finish. |
 | `session_unexpected_exception` | `[read] agent/ui/wake.py:1499` | *none* | An unexpected exception crashed the wake session. |
+| `sim_body_action` | `[read] agent/body/simulation/dispatch.py:56` | `action`, `level`, `ok`, `risk_class`, `step` | The simulated body executed an action. |
 | `stale_budget_plan_recovered` | `[read] agent/ui/wake.py:1266` | `available_daily_tokens` | Stale token budget blocker items were cleared from the plan. |
 | `stale_image_suspected` | `[read] agent/ui/version_check.py:50` | `expected_hash`, `image_hash` | Warning that runtime harness hash does not match expected image hash. |
+| `stop_watcher_panic_triggered` | `[read] agent/infra/stop_watcher.py:132` | `reason` | The stop watcher reacted to a permission broker panic. |
+| `stop_watcher_paused` | `[read] agent/infra/stop_watcher.py:172` | *none* | The stop watcher was paused. |
+| `stop_watcher_reset` | `[read] agent/infra/stop_watcher.py:165` | *none* | The stop state was cleared for a new session. |
+| `stop_watcher_resumed` | `[read] agent/infra/stop_watcher.py:178` | *none* | The stop watcher was resumed. |
+| `stop_watcher_signal_received` | `[read] agent/infra/stop_watcher.py:79` | `signal` | SIGINT or SIGTERM was received. |
+| `stop_watcher_started` | `[read] agent/infra/stop_watcher.py:90` | *none* | The stop watcher thread started. |
+| `stop_watcher_stop_triggered` | `[read] agent/infra/stop_watcher.py:121` | `reason` | The stop watcher detected a stop request. |
+| `stop_watcher_stopped` | `[read] agent/infra/stop_watcher.py:99` | *none* | The stop watcher thread ended. |
 | `token_spend` | `[read] agent/llm/llm.py:114`<br>`[read] agent/llm/llm.py:104`<br>`[read] agent/llm/llm.py:94`<br>*(+1 more)* | `call_input_tokens`, `call_output_tokens`, `daily_token_budget`, `max_output_tokens`, `reason`, `reserved_tokens`, `tokens_released`, `tokens_used`, `usage_known` | Token usage and reservation settlement details logged for an LLM call. |
 | `tool_call` | `[read] agent/tests/identity/test_identity.py:66`<br>`[read] agent/tools/base_tools.py:363` | `arguments`, `tool` | A tool invocation started with tool name and arguments. |
 | `tool_creation_failed` | `[read] agent/tools/tool_registry.py:412` | `attempt`, `name`, `traceback` | An attempt to create a custom tool failed with traceback. |

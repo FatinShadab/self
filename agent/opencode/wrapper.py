@@ -27,7 +27,13 @@ from agent.opencode.delegation.records import (
     tail_text,
     write_delegations_atomic,
 )
-from agent.opencode.sandbox import SandboxManager, build_opencode_env
+from agent.opencode.provider_status.storage import default_config_path
+from agent.opencode.sandbox import (
+    SandboxManager,
+    build_opencode_env,
+    compute_manifest,
+    is_within_roots,
+)
 from agent.opencode.status import OpencodeStatusTracker
 
 logger = logging.getLogger("agent.opencode.wrapper")
@@ -55,7 +61,7 @@ class OpencodeDelegator:
         self.config_path = (
             Path(config_path)
             if config_path
-            else self.workspace / "scripts" / "opencode" / "config.json"
+            else default_config_path(self.workspace)
         )
         self.binary_path = binary_path
         self.runner_fn = runner_fn or subprocess.run
@@ -210,11 +216,10 @@ class OpencodeDelegator:
                 "error": msg,
             }
 
-        allowed_normalized = [r.replace("\\", "/").strip("/") for r in self.sandbox_manager.allowed_roots]
+        if not target_dirs:
+            return {"ok": False, "status": "rejected_scope", "error": "target_dirs must name at least one directory."}
         for tdir in target_dirs:
-            norm_t = str(tdir).replace("\\", "/").strip("/")
-            is_allowed = any(norm_t == root or norm_t.startswith(f"{root}/") for root in allowed_normalized)
-            if not is_allowed:
+            if not is_within_roots(tdir, self.sandbox_manager.allowed_roots):
                 return {
                     "ok": False,
                     "status": "rejected_scope",
@@ -293,7 +298,7 @@ class OpencodeDelegator:
         duration = round(time.monotonic() - start_time, 2)
 
         if not opencode_success:
-            final_status = "timeout" if last_failure_category == "timeout" else (
+            final_status = last_failure_category if last_failure_category in ("timeout", "stopped") else (
                 "throttled" if last_failure_category in ("throttled", "quota_daily") else "error"
             )
             try:
@@ -343,7 +348,9 @@ class OpencodeDelegator:
                 "isolation": isolation_used,
             }
 
-        is_clean, changed_files = self.sandbox_manager.check_scope(sandbox_path, initial_manifest)
+        is_clean, changed_files = self.sandbox_manager.check_scope(
+            sandbox_path, initial_manifest, allowed_roots=target_dirs
+        )
         if not is_clean:
             try:
                 self._ensure_model_decisions().record_build_outcome(
@@ -397,11 +404,13 @@ class OpencodeDelegator:
         check_res, check_iso = self.sandbox_manager.run_in_sandbox(
             acceptance_check,
             sandbox_path=sandbox_path,
-            env=build_opencode_env(provider=chosen_provider),
+            env=build_opencode_env(base_env={}),  # the check needs no provider key
             timeout_seconds=check_timeout,
             shell=True,
         )
         check_out = (check_res.stdout or "") + "\n" + (check_res.stderr or "")
+
+        final_manifest = compute_manifest(sandbox_path)
 
         final_status = "completed" if check_res.returncode == 0 else "check_failed"
         if final_status == "check_failed":
@@ -432,6 +441,9 @@ class OpencodeDelegator:
             "model_used": chosen_model,
             "status": final_status,
             "changed_files": changed_files,
+            # What apply_delegation may copy, and what the real files must still contain
+            "result_hashes": {f: final_manifest.get(f, "") for f in changed_files["added"] + changed_files["modified"]},
+            "base_hashes": {f: initial_manifest[f] for f in changed_files["modified"] + changed_files["deleted"]},
             "acceptance_output": _tail(check_out),
             "opencode_log": _tail(opencode_log),
             "duration_seconds": duration,

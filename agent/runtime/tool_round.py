@@ -8,6 +8,19 @@ from agent.infra.untrusted import wrap_untrusted
 from agent.llm.llm import BudgetExceeded
 
 
+def complete_tool_results(
+    tool_uses: list[dict[str, Any]], tool_results: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Add a result for each tool call the round did not reach; providers reject unanswered calls."""
+    answered = {result["tool_use_id"] for result in tool_results}
+    skipped = json.dumps({"ok": False, "error": "Not run: the harness ended this round before this call."})
+    return tool_results + [
+        {"type": "tool_result", "tool_use_id": use.get("id", ""), "content": skipped, "is_error": True}
+        for use in tool_uses
+        if use.get("id", "") not in answered
+    ]
+
+
 def execute_tool_round(
     loop: Any,
     tool_uses: list[dict[str, Any]],
@@ -28,6 +41,7 @@ def execute_tool_round(
     ask_model_followed = False
 
     offered_names = {tool["name"] for tool in definitions}
+    known_request = loop.human_request_text()
 
     for tool_use in tool_uses:
         if loop._stopped():
@@ -98,7 +112,11 @@ def execute_tool_round(
                         else "stop_file"
                     )
                     break
-                continue
+                seen_tool_actions.discard(action_key)
+                observation = {
+                    "ok": False,
+                    "error": "Not run: the daily token limit was reached. It has reset now, so the call can be repeated.",
+                }
 
         is_err = not observation.get("ok", False)
         tool_results.append(
@@ -145,7 +163,8 @@ def execute_tool_round(
         if name == "ask_model":
             ask_model_followed = True
             remind_outcome = bool(observation.get("call_id"))
-        if loop.has_pending_human_request():
+        # A request that was already waiting belongs to another goal and must not pause this one
+        if loop.has_pending_human_request() and loop.human_request_text() != known_request:
             loop.logger.narrate("A human request was created; evaluating plan.")
             stop_reason = "human_request_pending"
             break

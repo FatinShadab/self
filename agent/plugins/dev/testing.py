@@ -65,7 +65,8 @@ def execute_isolated_test(
         "unittest.main(module=None)\n"
     )
     cmd = [sys.executable, "-c", audit_bootstrap]
-    result = run_process_fn(cmd, cwd=draft_dir, timeout=timeout, cap=20000, env=child_env())
+    result = run_process_fn(cmd, cwd=draft_dir, timeout=timeout, cap=20000, env=child_env(),
+                            stop_file=workspace / "STOP")
 
     after_hashes = snapshot_file_hashes(draft_dir)
     if before_hashes != after_hashes:

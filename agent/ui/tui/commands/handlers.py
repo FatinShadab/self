@@ -136,6 +136,9 @@ class LifecycleCommandHandler:
             if hasattr(coordinator, "approve_human_request"):
                 res = coordinator.approve_human_request(target_id=target)
                 msg = res.get("message", "Approved request. Resuming.") if isinstance(res, dict) else "Approved request. Resuming."
+                if isinstance(res, dict) and res.get("ok") is False:
+                    app._command_response(msg, "error")
+                    return True
                 app._command_response(msg, "request")
             else:
                 coordinator.resume()

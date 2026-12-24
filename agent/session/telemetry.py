@@ -104,6 +104,10 @@ def update_telemetry(
             telemetry.daily_used = int(record.get("used", telemetry.daily_used) or 0)
             telemetry.daily_reserved = int(record.get("reserved", telemetry.daily_reserved) or 0)
             telemetry.daily_cap = int(record.get("cap", telemetry.daily_cap) or 0)
+            if telemetry.daily_used + telemetry.daily_reserved < telemetry.daily_cap:
+                telemetry.daily_blocked = False
+        elif event == "daily_token_limit_resumed":
+            telemetry.daily_blocked = False
         elif event == "daily_token_budget_blocked":
             telemetry.daily_blocked = True
             telemetry.daily_used = int(record.get("used", telemetry.daily_used) or 0)

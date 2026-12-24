@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from agent.infra.event_log import EventLogger
+from agent.infra.hardening import DailyTokenLedger
 from agent.infra.provider_calls import reserve_provider_call
 from agent.llm.providers import ProviderRateLimited, ProviderUnavailable
 from agent.llm.providers.registry import ProviderRegistry
@@ -30,10 +31,12 @@ def _now() -> str:
 class BrainRouter:
     """Route provider research and chat requests through configured adapters."""
 
-    def __init__(self, workspace: str | Path, logger: EventLogger, registry: ProviderRegistry | None = None) -> None:
+    def __init__(self, workspace: str | Path, logger: EventLogger, registry: ProviderRegistry | None = None,
+                 daily_ledger: DailyTokenLedger | None = None) -> None:
         self.workspace = Path(workspace)
         self.logger = logger
         self.registry = registry or ProviderRegistry(workspace, logger)
+        self.daily_ledger = daily_ledger
         self.usage_path = self.workspace / "state" / "provider_usage.json"
 
     def _usage(self) -> dict[str, Any]:
@@ -116,22 +119,31 @@ class BrainRouter:
             if not selected_model:
                 skipped.append({"provider": provider, "reason": "no_verified_model"})
                 continue
+            provider_call_number = reserve_provider_call(self.logger, provider, selected_model)
+            # The daily ceiling covers every provider, not only the primary one
+            if self.daily_ledger is not None and not self.daily_ledger.reserve(estimated):
+                skipped.append({"provider": provider, "reason": "daily_token_limit"})
+                continue
             base = str(meta.get("base_url", ""))
             from urllib.parse import urlsplit
             parsed = urlsplit(base)
             self.logger.log("network_request", method="POST", host=parsed.hostname or "", path=parsed.path or "/", purpose="brain_router")
             started = time.monotonic()
-            provider_call_number = reserve_provider_call(self.logger, provider, selected_model)
             self.logger.log("provider_call_attempt", provider=provider, model=selected_model,
                             provider_call_number=provider_call_number)
+            spent: int | None = None  # Unknown: a failed call may still have used tokens
             try:
                 response = adapter.chat(messages, selected_model, max_tokens)
+                usage = response.usage
+                spent = int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0)) or None
             except ProviderRateLimited as exc:
+                spent = 0
                 cooldown = min(3_600, max(1.0, exc.retry_after or 30.0))
                 self._record_backoff(provider, cooldown, str(exc))
                 skipped.append({"provider": provider, "reason": "rate_limited"})
                 continue
             except ProviderUnavailable as exc:
+                spent = 0
                 skipped.append({"provider": provider, "reason": "unavailable"})
                 self.logger.log("provider_call_unavailable", provider=provider, error=str(exc))
                 continue
@@ -139,8 +151,9 @@ class BrainRouter:
                 skipped.append({"provider": provider, "reason": "provider_error"})
                 self.logger.log("provider_call_failed", provider=provider, error_type=type(exc).__name__, error=str(exc))
                 continue
-            usage = response.usage
-            spent = int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0))
+            finally:
+                if self.daily_ledger is not None:
+                    self.daily_ledger.settle(estimated, spent)
             self._record_usage(provider, spent or estimated)
             latency_ms = round((time.monotonic() - started) * 1000, 2)
             self.logger.log("provider_call_completed", provider=provider, model=response.model, input_tokens=usage.get("input_tokens", 0), output_tokens=usage.get("output_tokens", 0), latency_ms=latency_ms)

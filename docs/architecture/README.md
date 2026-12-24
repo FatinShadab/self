@@ -18,6 +18,11 @@ All claims in these documents are tagged with concrete evidence:
 
 ---
 
+> [!NOTE]
+> Line numbers in `[read]` references are from October 2026 and predate the later split of large files into packages. Use the named symbol to find the current place. `system-map.json` is generated and current.
+
+---
+
 ## Documents Directory
 
 | Document | Title | Description |
@@ -30,8 +35,8 @@ All claims in these documents are tagged with concrete evidence:
 | **[05-llm-and-models.md](05-llm-and-models.md)** | LLM Client & Multi-Model System | `LLMClient`, `BudgetedLLM`, daily token ledger, retries, output ceilings, provider and model registries, and the helper-model probing and delegation system. |
 | **[06-plan-identity-conversation.md](06-plan-identity-conversation.md)** | Plan, Identity & Conversation | Plan store lifecycle, human input arbitration, persistent identity, name context resolution, background reflection, conversation manager, and TUI slash commands. |
 | **[07-safety-and-limits.md](07-safety-and-limits.md)** | Safety, Boundaries & Limits | Protection of host and credentials, egress filtering, container privileges, path protections (`/opt/agent` and managed identity), enforced vs. unenforced limits, and prompt-injection attack surfaces. |
-| **[08-events-catalog.md](08-events-catalog.md)** | Events Catalog | Exhaustive dictionary of all 135 structured event types logged to `workspace/logs/actions.jsonl`, including emitting source lines and payload schemas. |
-| **[09-tests.md](09-tests.md)** | Test Suites & Verification | Test suites (337 harness tests + 20 eval tests), Docker test execution, coverage scope, known gaps, and complete eval isolation verification. |
+| **[08-events-catalog.md](08-events-catalog.md)** | Events Catalog | Exhaustive dictionary of all 141 structured event types logged to `workspace/logs/actions.jsonl`, including emitting source lines and payload schemas. |
+| **[09-tests.md](09-tests.md)** | Test Suites & Verification | Test suites, Docker test execution, coverage scope, known gaps, and complete eval isolation verification. |
 | **[10-coupling-and-seams.md](10-coupling-and-seams.md)** | Coupling, Assumptions & Plugin Seams | All Linux container assumptions (paths, `/proc`, `/sys`, strings), package dependency matrix, candidate seams for Body and Plugins, difficulty ratings, and unplug impact analysis. |
 | **[11-known-issues-and-unknowns.md](11-known-issues-and-unknowns.md)** | Known Issues, Bugs & Open Unknowns | Deprecated mechanisms, dead code, duplicate shims, root privilege mismatch, workspace clutter, and unanswered empirical questions. |
 | **[prompts-verbatim.md](prompts-verbatim.md)** | Verbatim Prompts Catalog | Exact verbatim source text and file line numbers for `SYSTEM_PROMPT`, `STANDING_GOAL`, cycle prompts, identity prompts, conversation prompt, model picker, and tool critic. |

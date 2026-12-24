@@ -51,8 +51,8 @@ Comprehensive internal design and implementation documents:
 - **[05-llm-and-models.md](architecture/05-llm-and-models.md)**: Multi-model architecture, LLM clients, and provider routing.
 - **[06-plan-identity-conversation.md](architecture/06-plan-identity-conversation.md)**: Plan store, persistent identity, reflection threads, and conversation channels.
 - **[07-safety-and-limits.md](architecture/07-safety-and-limits.md)**: Security boundaries, permission broker, rate limits, and audit trails.
-- **[08-events-catalog.md](architecture/08-events-catalog.md)**: Exhaustive catalog of all 135 structured events emitted to `actions.jsonl`.
-- **[09-tests.md](architecture/09-tests.md)**: Test suites breakdown (337 harness tests + 20 eval tests).
+- **[08-events-catalog.md](architecture/08-events-catalog.md)**: Exhaustive catalog of all 141 structured events emitted to `actions.jsonl`.
+- **[09-tests.md](architecture/09-tests.md)**: Test suites, how to run them, and what they cover.
 - **[10-coupling-and-seams.md](architecture/10-coupling-and-seams.md)**: Coupling analysis, dependency ranking, and architectural seams.
 - **[11-known-issues-and-unknowns.md](architecture/11-known-issues-and-unknowns.md)**: Tracked technical debt, known gaps, and open empirical questions.
 - **[prompts-verbatim.md](architecture/prompts-verbatim.md)**: Exact verbatim text of all core system and critic prompts.

@@ -12,7 +12,7 @@ import logging
 import select
 import socket
 import sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,6 +23,9 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("egress_proxy")
+
+# A model can think for minutes before it sends a byte, so this must exceed the client's own timeout
+IDLE_SECONDS = 600.0
 
 
 try:
@@ -108,7 +111,7 @@ class EgressProxyHandler(BaseHTTPRequestHandler):
         conns = [client_sock, target_sock]
         try:
             while True:
-                r, _, _ = select.select(conns, [], [], 30.0)
+                r, _, _ = select.select(conns, [], [], IDLE_SECONDS)
                 if not r:
                     break
                 for s in r:
@@ -171,9 +174,10 @@ class EgressProxyHandler(BaseHTTPRequestHandler):
 
             # Headers
             for header, value in self.headers.items():
-                if header.lower() != "proxy-connection":
+                if header.lower() not in {"proxy-connection", "connection", "keep-alive"}:
                     target_sock.sendall(f"{header}: {value}\r\n".encode("iso-8859-1"))
-            target_sock.sendall(b"\r\n")
+            # One request per connection: this loop relays the reply and reads no second request
+            target_sock.sendall(b"Connection: close\r\n\r\n")
 
             # Forward body if present
             content_length = int(self.headers.get("Content-Length", 0))
@@ -185,7 +189,7 @@ class EgressProxyHandler(BaseHTTPRequestHandler):
             client_sock = self.connection
             conns = [target_sock]
             while True:
-                r, _, _ = select.select(conns, [], [], 30.0)
+                r, _, _ = select.select(conns, [], [], IDLE_SECONDS)
                 if not r:
                     break
                 data = target_sock.recv(8192)
@@ -208,7 +212,7 @@ class EgressProxyHandler(BaseHTTPRequestHandler):
 def run_proxy(port: int = 8080, allowlist_path: Path | str | None = None) -> None:
     allowlist = Allowlist(allowlist_path)
     handler_class = type("ConfiguredHandler", (EgressProxyHandler,), {"allowlist": allowlist})
-    server = HTTPServer(("0.0.0.0", port), handler_class)
+    server = ThreadingHTTPServer(("0.0.0.0", port), handler_class)
     logger.info(f"Starting egress filtering proxy on 0.0.0.0:{port}")
     try:
         server.serve_forever()

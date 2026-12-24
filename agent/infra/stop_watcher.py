@@ -41,6 +41,8 @@ class StopWatcher:
         self._original_sigint = None
         self._original_sigterm = None
         self._emergency_stop_called = False
+        self._human_stop = False
+        self._panic_stop_mark: tuple[int, int] | None = None
 
         if install_signals:
             self._install_signals()
@@ -108,6 +110,7 @@ class StopWatcher:
 
     def request_stop(self, reason: str = "requested") -> None:
         """Trigger an immediate hard stop and call Body.emergency_stop()."""
+        self._human_stop = True
         self._stop_event.set()
         try:
             self.stop_file.touch()
@@ -120,9 +123,35 @@ class StopWatcher:
     def trigger_panic(self, reason: str) -> None:
         """Broker panic triggered — immediately call Body.emergency_stop() and stop."""
         self._stop_event.set()
+        stopped_before = self.stop_file.exists()
         self._call_emergency_stop(reason=f"broker_panic:{reason}")
+        if not stopped_before:
+            # The body writes STOP itself. Remember that file, so that only it is removed on recovery
+            self._panic_stop_mark = self._stop_file_mark()
         if self.logger:
             self.logger.log("stop_watcher_panic_triggered", reason=reason)
+
+    def _stop_file_mark(self) -> tuple[int, int] | None:
+        """Identify the current STOP file; creating or touching it again changes the mark."""
+        try:
+            info = self.stop_file.stat()
+        except OSError:
+            return None
+        return info.st_ino, info.st_mtime_ns
+
+    def recover_from_panic(self) -> bool:
+        """Clear the stop a broker panic caused. Return False if a human asked for a stop as well."""
+        if self._human_stop:
+            return False
+        mark = self._stop_file_mark()
+        if mark is not None:
+            if mark != self._panic_stop_mark:
+                return False
+            try:
+                self.stop_file.unlink()
+            except OSError:
+                return False
+        return self.reset_stop()
 
     def reset_stop(self) -> bool:
         """Clear a prior hard stop only after its file and broker panic are cleared."""
@@ -130,6 +159,8 @@ class StopWatcher:
             return False
         self._stop_event.clear()
         self._emergency_stop_called = False
+        self._human_stop = False
+        self._panic_stop_mark = None
         if self.logger:
             self.logger.log("stop_watcher_reset")
         return True

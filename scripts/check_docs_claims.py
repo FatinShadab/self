@@ -2,9 +2,9 @@
 """check_docs_claims.py - Static guard ensuring documentation claims match verified facts.
 
 Validates:
-1. Tool count, event count, package count, env var count, state file count.
-2. Core API version and Core RC version consistency.
-3. Test counts (harness 334, eval 20, total 354).
+1. Tool count and event count.
+2. Plugin API version.
+3. The number of tests stated for each test suite in README.md.
 4. Relative links resolve to existing files and valid anchors in markdown.
 5. Explicitly cited file paths in markdown exist in repository.
 6. Factual numerical statements in README.md and docs/*.md do not drift from code truth.
@@ -18,7 +18,6 @@ import json
 from pathlib import Path
 import re
 import sys
-import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -32,6 +31,32 @@ from agent.plugins.manifest import CORE_API_VERSION, PluginManifest
 from agent.plugins.cli import build_parser
 
 
+# Test suites as named in README.md, with where their tests are
+TEST_SUITES = {
+    "agent/tests/": ["agent/tests"],
+    "agent/opencode/tests/": ["agent/opencode/tests"],
+    "scripts/opencode/test_opencode.py": ["scripts/opencode/test_opencode.py"],
+    "plugin tests": ["agent/plugins/hello/tests", "agent/plugins/examples/pet_companion/tests", "plugins/_template/tests"],
+    "eval/tests/": ["eval/tests"],
+}
+
+
+def count_tests(relative: str) -> int:
+    """Count test methods from source, so that the count needs no container packages."""
+    path = REPO_ROOT / relative
+    files = [path] if path.is_file() else sorted(path.rglob("test_*.py"))
+    total = 0
+    for file in files:
+        tree = ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                total += sum(
+                    isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith("test")
+                    for item in node.body
+                )
+    return total
+
+
 def get_ground_truth_facts() -> dict[str, int | str | set[str]]:
     """Derive ground truth facts directly from code and repository files."""
     # 1. Tools
@@ -41,6 +66,8 @@ def get_ground_truth_facts() -> dict[str, int | str | set[str]]:
     # 2. Events from AST
     events = set()
     for p in REPO_ROOT.glob("agent/**/*.py"):
+        if "tests" in p.relative_to(REPO_ROOT).parts:
+            continue
         try:
             tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         except Exception:
@@ -70,36 +97,7 @@ def get_ground_truth_facts() -> dict[str, int | str | set[str]]:
             break
 
     # 6. Test counts
-    # Harness count: use discovery when host has all dependencies installed;
-    # if host lacks container packages (e.g. anthropic, textual, jsonschema on bare host/CI runner),
-    # loader.discover produces dummy _FailedTest instances; detect this and use verified complete count.
-    tests_root = str(REPO_ROOT / "agent" / "tests")
-    loader = unittest.TestLoader()
-    # Discover 12 baseline harness packages (excluding refactor prompts characterization suite)
-    harness_suite = unittest.TestSuite([
-        loader.discover(str(d), top_level_dir=tests_root)
-        for d in sorted((REPO_ROOT / "agent" / "tests").iterdir())
-        if d.is_dir() and d.name not in {"__pycache__", "prompts"}
-    ])
-
-    failed_imports = []
-    def _collect_failed_imports(suite):
-        for item in suite:
-            if isinstance(item, unittest.TestSuite):
-                _collect_failed_imports(item)
-            elif "FailedTest" in item.__class__.__name__:
-                failed_imports.append(item.id())
-
-    _collect_failed_imports(harness_suite)
-
-    if failed_imports:
-        # Bare host runner without container dependencies: use verified ground truth (355 verified harness tests)
-        harness_test_count = 355
-    else:
-        harness_test_count = harness_suite.countTestCases()
-
-    eval_test_count = 20  # Verified in Linux container environment
-    total_test_count = harness_test_count + eval_test_count
+    test_counts = {name: sum(count_tests(path) for path in paths) for name, paths in TEST_SUITES.items()}
 
     # 7. System map items
     sys_map_file = REPO_ROOT / "docs" / "architecture" / "system-map.json"
@@ -117,15 +115,14 @@ def get_ground_truth_facts() -> dict[str, int | str | set[str]]:
         "tool_count": tool_count,
         "tool_names": tool_names,
         "event_count": event_count,
+        "event_names": events,
         "version_file": version_file,
         "core_api_version": core_api_version,
         "latest_rc": latest_rc,
         "manifest_fields_count": manifest_fields_count,
         "cli_commands_count": len(cli_commands),
-        "harness_test_count": harness_test_count,
-        "harness_failed_imports": len(failed_imports),
-        "eval_test_count": eval_test_count,
-        "total_test_count": total_test_count,
+        "test_counts": test_counts,
+        "total_test_count": sum(test_counts.values()),
         "packages_count": packages_count,
         "state_files_count": state_files_count,
         "env_vars_count": env_vars_count,
@@ -215,25 +212,16 @@ def check_claims(facts: dict[str, Any]) -> list[str]:
         if count != facts["tool_count"] and count != 6:  # 6 is self-dev tools subset
             errors.append(f"README.md states '{count} tools', but verified tool count is {facts['tool_count']}")
 
-    # 3. Test count claims
-    # Match patterns like: "337 harness unit tests", "337 collected harness test methods", "337 harness tests"
-    harness_matches = re.findall(r"\b(\d+)\s+(?:collected\s+)?harness\s+(?:unit\s+)?(?:and\s+integration\s+)?(?:tests|test\s+methods)\b", readme_content, re.IGNORECASE)
-    for m in harness_matches:
-        count = int(m)
-        if count != facts["harness_test_count"]:
-            errors.append(f"README.md states '{count} harness tests', but verified count is {facts['harness_test_count']}")
-
-    eval_matches = re.findall(r"\b(\d+)\s+eval(?:-only)?\s+(?:tests|test\s+methods)\b", readme_content, re.IGNORECASE)
-    for m in eval_matches:
-        count = int(m)
-        if count != facts["eval_test_count"]:
-            errors.append(f"README.md states '{count} eval tests', but verified count is {facts['eval_test_count']}")
-
-    total_test_matches = re.findall(r"\b(\d+)\s+total\s+(?:tests|test\s+methods)\b", readme_content, re.IGNORECASE)
-    for m in total_test_matches:
-        count = int(m)
-        if count != facts["total_test_count"]:
-            errors.append(f"README.md states '{count} total tests', but verified count is {facts['total_test_count']}")
+    # 3. Test count claims: every suite must be listed as "`<suite>`: <n> tests"
+    for name, expected in facts["test_counts"].items():
+        stated = re.search(rf"`?{re.escape(name)}`?:\s+(\d+) tests\b", readme_content, re.IGNORECASE)
+        if stated is None:
+            errors.append(f"README.md does not state how many tests '{name}' has ({expected})")
+        elif int(stated.group(1)) != expected:
+            errors.append(f"README.md states {stated.group(1)} tests for '{name}', but the source has {expected}")
+    total = re.search(r"\bTotal:\s+(\d+) tests\b", readme_content)
+    if total is None or int(total.group(1)) != facts["total_test_count"]:
+        errors.append(f"README.md does not state the total of {facts['total_test_count']} tests")
 
     # 4. Events count claims in README
     event_matches = re.findall(r"\b(\d+)\s+(?:structured\s+)?events\b", readme_content, re.IGNORECASE)
@@ -242,16 +230,21 @@ def check_claims(facts: dict[str, Any]) -> list[str]:
         if count != facts["event_count"]:
             errors.append(f"README.md states '{count} events', but verified event count is {facts['event_count']}")
 
+    # Every event must be described in the catalog
+    catalog = (REPO_ROOT / "docs" / "architecture" / "08-events-catalog.md").read_text(encoding="utf-8")
+    described = set(re.findall(r"^\| `(\w+)` \|", catalog, re.MULTILINE))
+    for name in sorted(facts["event_names"] - described):
+        errors.append(f"08-events-catalog.md does not describe the event '{name}'")
+
     # 5. Check docs/architecture files
-    arch_files = list((REPO_ROOT / "docs" / "architecture").glob("*.md"))
+    arch_files = [REPO_ROOT / "docs" / "README.md", *(REPO_ROOT / "docs" / "architecture").glob("*.md")]
     for af in arch_files:
         content = af.read_text(encoding="utf-8")
         # Check event count claims
-        for m in re.findall(r"\b(\d+)\s+(?:unique\s+)?event\s+types\b", content, re.IGNORECASE):
+        for m in re.findall(r"(?<![\d,])(\d+)\*{0,2}\s+(?:unique\s+|structured\s+)*event(?:\s+types|s)\b", content, re.IGNORECASE):
             count = int(m)
-            if count != facts["event_count"] and count != 101:  # 101 was baseline
-                if count != facts["event_count"]:
-                    errors.append(f"{af.name} states '{count} event types', but verified count is {facts['event_count']}")
+            if count != facts["event_count"]:
+                errors.append(f"{af.name} states '{count} event types', but verified count is {facts['event_count']}")
 
     return errors
 
@@ -309,10 +302,8 @@ def main() -> int:
     print(f"  Plugin API Version    : {facts['core_api_version']}")
     print(f"  VERSION File          : {facts['version_file']}")
     print(f"  Latest Core RC        : {facts['latest_rc']}")
-    print(f"  Harness Tests Count   : {facts['harness_test_count']}")
-    if facts.get("harness_failed_imports", 0) > 0:
-        print(f"    (Host note: {facts['harness_failed_imports']} module(s) require container packages; verified suite has {facts['harness_test_count']} tests)")
-    print(f"  Eval Tests Count      : {facts['eval_test_count']}")
+    for name, count in facts["test_counts"].items():
+        print(f"  Tests in {name:<33}: {count}")
     print(f"  Total Tests Count     : {facts['total_test_count']}")
     print(f"  Packages Count        : {facts['packages_count']}")
     print(f"  State Files Count     : {facts['state_files_count']}")

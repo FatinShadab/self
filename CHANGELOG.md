@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core Engine Releases (`core-v<major>.<minor>.<patch>[-rcN]`):** Tracks releases of the complete autonomous agent system, runtime loop, safety mechanisms, container packaging, and operator tooling (e.g. `core-v0.1.0-rc1`, `core-v0.1.0-rc2`).
 - **Plugin API Specification (`VERSION` file and `CORE_API_VERSION`):** SemVer specification governing the plugin interface (manifest schema, lifecycle hooks, tool registration, permissions, and slash commands). Plugins declare compatibility ranges against this specification (e.g. `core_api: ">=1.1.0,<2.0.0"`). Git tags `v1.0.0` and `v1.1.0` mark Plugin API milestones.
 
+## [Unreleased]
+
+### Fixed
+- **Stopping:** `STOP` interrupts running shell commands, custom tools and OpenCode delegations. A human stop is no longer cleared by recovery from a permission broker panic, and headless mode honours it while sessions keep failing.
+- **Run limits:** Headless and terminal runs end at `--max-iterations` or the wall-clock limit instead of starting another session.
+- **Approvals:** `/approve <id>` approves only that ID. An unknown ID no longer approves or discards the waiting request.
+- **Token ceiling:** Calls to secondary providers count against `SELF_MAX_TOKENS_PER_DAY`.
+- **Permission broker:** A plugin call counts once against its rate limit, and failed actions are logged as failed.
+- **OpenCode delegation:** Checks run without keys, `target_dirs` is enforced, symbolic links are rejected, timeouts keep their record, and applying refuses when the real files have changed.
+- **Plugins:** Cached bytecode is ignored, a refused plugin is checked again each cycle, a damaged `config/plugins.json` is never overwritten, and promotion keeps plugin state.
+- **Missing credentials:** SELF states what is missing and ends instead of retrying forever.
+- **Hardened profile:** The agent waits until the egress proxy is ready. The proxy serves connections in parallel and closes idle ones, and `ollama.com` is on the allowlist.
+- **Run analysis:** Tokens are attributed to the right cycle, each call is counted once, and the latest cycles are shown.
+- **Evaluation:** Scenario results no longer break calibration, a partial log line no longer discards a run's log, and scenario scores read the plan format that SELF writes.
+- **Test scripts:** `run-tests` also runs the OpenCode, installer and plugin tests, without network access. The documentation guard checks the number of tests in every suite.
+
 ## [core-v0.1.0-rc3] - 2026-10-22
 
 ### Added

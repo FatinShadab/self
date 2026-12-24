@@ -13,6 +13,14 @@ from agent.opencode.provider_status.constants import (
 )
 
 
+def default_config_path(workspace: Path) -> Path:
+    """Return the workspace's opencode config, or the one shipped beside the agent package."""
+    local = workspace / "scripts" / "opencode" / "config.json"
+    if local.is_file():
+        return local
+    return Path(__file__).resolve().parents[3] / "scripts" / "opencode" / "config.json"
+
+
 def load_config(config_path: Path | None) -> dict[str, Any]:
     """Load opencode config.json, returning an empty dict on error."""
     if config_path and config_path.is_file():

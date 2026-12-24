@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import posixpath
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -47,6 +49,12 @@ SANDBOX_EXCLUDED_REL_PATHS = {
     "workspace/logs",
     "workspace/self",
 }
+
+# Interpreter caches appear as a side effect of running code; they are never part of a change.
+IGNORED_CHANGE_DIRS = {"__pycache__", ".pytest_cache"}
+
+SYMLINK_PREFIX = "symlink:"
+STOPPED_EXIT_CODE = 130
 
 # Protected paths that Self's own file writing tools must refuse.
 PROTECTED_WRITE_PATHS = [
@@ -168,16 +176,51 @@ def compute_file_hash(path: Path) -> str:
 
 
 def compute_manifest(root: Path) -> dict[str, str]:
-    """Walk *root* and return a mapping of normalized relative path to sha256."""
+    """Walk *root* and return a mapping of normalized relative path to sha256.
+
+    Links are recorded as links and never followed: the harness runs as root and
+    would otherwise read files the unprivileged coding agent cannot.
+    """
     manifest: dict[str, str] = {}
     for p in root.rglob("*"):
-        if p.is_file():
-            try:
-                rel = p.relative_to(root).as_posix()
-                manifest[rel] = compute_file_hash(p)
-            except (OSError, ValueError):
-                pass
+        try:
+            rel_path = p.relative_to(root)
+            if IGNORED_CHANGE_DIRS.intersection(rel_path.parts):
+                continue
+            if p.is_symlink():
+                manifest[rel_path.as_posix()] = f"{SYMLINK_PREFIX}{os.readlink(p)}"
+            elif p.is_file():
+                manifest[rel_path.as_posix()] = compute_file_hash(p)
+        except (OSError, ValueError):
+            pass
     return manifest
+
+
+def normalize_scope_path(path: str) -> str:
+    """Normalize a repository path; "workspace/tools" and "tools" name the same root."""
+    norm = posixpath.normpath(str(path).replace("\\", "/").strip("/") or ".")
+    return norm.removeprefix("workspace/")
+
+
+def is_within_roots(path: str, roots: list[str]) -> bool:
+    """Return True if *path* is one of *roots* or lies below one of them."""
+    norm = normalize_scope_path(path)
+    return any(
+        norm == root or norm.startswith(f"{root}/")
+        for root in map(normalize_scope_path, roots)
+    )
+
+
+def opencode_user_kwargs() -> dict[str, Any]:
+    """Return subprocess arguments that drop root to the opencode user, or {} if not possible."""
+    if os.name != "posix" or not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return {}
+    try:
+        import pwd
+        pw = pwd.getpwnam("opencode")
+    except (KeyError, ImportError):
+        return {}
+    return {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": []}
 
 
 def _should_exclude(rel_path: str) -> bool:
@@ -218,6 +261,7 @@ class SandboxManager:
             if sandboxes_dir
             else self.repo_root / "workspace" / "sandboxes"
         )
+        self.stop_file = self.repo_root / "STOP"
         self.allowed_roots = list(allowed_roots) if allowed_roots is not None else list(DEFAULT_ALLOWED_ROOTS)
 
     def create_sandbox(self, delegation_id: str) -> tuple[Path, dict[str, str]]:
@@ -233,6 +277,7 @@ class SandboxManager:
 
         # Copy allowed files from repo_root
         resolved_sandboxes = self.sandboxes_dir.resolve()
+        resolved_root = self.repo_root.resolve()
         for src_path in self.repo_root.rglob("*"):
             if not src_path.is_file():
                 continue
@@ -248,6 +293,13 @@ class SandboxManager:
 
             if _should_exclude(rel):
                 continue
+            if src_path.is_symlink():
+                # Copying follows the link, so its target must be allowed as well
+                target = src_path.resolve()
+                if not target.is_relative_to(resolved_root) or _should_exclude(
+                    target.relative_to(resolved_root).as_posix()
+                ):
+                    continue
 
             dest_path = sandbox_path / rel
             dest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -289,11 +341,9 @@ class SandboxManager:
         """Compare sandbox files against manifest.
 
         Returns (is_clean, {"added": [...], "modified": [...], "deleted": [...]}).
-        If any changed file is outside allowed_roots, is_clean is False.
+        If any changed file is outside allowed_roots or is a symbolic link, is_clean is False.
         """
         effective_allowed = self.allowed_roots if allowed_roots is None else allowed_roots
-        normalized_allowed = [r.replace("\\", "/").strip("/") for r in effective_allowed]
-
         current_manifest = compute_manifest(sandbox_path)
 
         added: list[str] = []
@@ -316,16 +366,12 @@ class SandboxManager:
         is_clean = True
 
         for changed in all_changes:
-            norm_c = changed.replace("\\", "/").strip("/")
-            # Check if this changed file falls under any allowed root
-            in_allowed = False
-            for root in normalized_allowed:
-                if norm_c == root or norm_c.startswith(f"{root}/"):
-                    in_allowed = True
-                    break
-            if not in_allowed:
+            if not is_within_roots(changed, effective_allowed):
                 is_clean = False
                 logger.warning("Scope violation: file changed outside allowed roots: %s", changed)
+            elif current_manifest.get(changed, "").startswith(SYMLINK_PREFIX):
+                is_clean = False
+                logger.warning("Scope violation: symbolic link created: %s", changed)
 
         return is_clean, {
             "added": sorted(added),
@@ -343,43 +389,65 @@ class SandboxManager:
     ) -> tuple[subprocess.CompletedProcess, str]:
         """Execute a command inside the sandbox as unprivileged user if possible.
 
-        Returns (completed_process, isolation_level).
+        Returns (completed_process, isolation_level). The exit code is 124 on timeout and
+        STOPPED_EXIT_CODE when the STOP file appears; either way every descendant is killed.
         """
-        isolation = "none"
-        extra_kwargs: dict[str, Any] = {}
+        user_kwargs = opencode_user_kwargs()
+        isolation = "user:opencode" if user_kwargs else "none"
+        process = subprocess.Popen(
+            cmd,
+            cwd=str(sandbox_path),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            shell=shell,
+            start_new_session=True,
+            **user_kwargs,
+        )
 
-        if os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() == 0:
+        def kill_all() -> None:
             try:
-                import pwd
-                pw = pwd.getpwnam("opencode")
-                extra_kwargs["user"] = pw.pw_uid
-                extra_kwargs["group"] = pw.pw_gid
-                isolation = "user:opencode"
-            except (KeyError, ImportError):
-                isolation = "none"
+                if os.name == "posix":
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    process.kill()
+            except (ProcessLookupError, PermissionError):
+                pass
 
+        deadline = time.monotonic() + timeout_seconds
+        halted: tuple[int, str] | None = None
         try:
-            res = subprocess.run(
-                cmd,
-                cwd=str(sandbox_path),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                shell=shell,
-                **extra_kwargs,
-            )
-            return res, isolation
-        except subprocess.TimeoutExpired as exc:
-            return (
-                subprocess.CompletedProcess(
-                    args=cmd,
-                    returncode=124,
-                    stdout=exc.stdout or "",
-                    stderr=f"Timed out after {timeout_seconds} seconds.",
-                ),
-                isolation,
-            )
+            while True:
+                try:
+                    stdout, stderr = process.communicate(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    if self.stop_requested():
+                        halted = (STOPPED_EXIT_CODE, "Stopped: STOP file detected.")
+                    elif time.monotonic() >= deadline:
+                        halted = (124, f"Timed out after {timeout_seconds} seconds.")
+                    if halted is None:
+                        continue
+                    kill_all()
+                    try:
+                        stdout, stderr = process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        stdout, stderr = "", ""
+                    break
+        finally:
+            kill_all()
+
+        if halted is not None:
+            code, note = halted
+            return subprocess.CompletedProcess(cmd, code, stdout, f"{stderr}\n{note}".strip()), isolation
+        return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr), isolation
+
+    def stop_requested(self) -> bool:
+        """Return True if the operator's STOP file is present."""
+        return self.stop_file.exists()
 
     def cleanup_old_sandboxes(self, max_age_days: int = 7) -> int:
         """Delete sandboxes older than max_age_days. Returns count of removed sandboxes."""

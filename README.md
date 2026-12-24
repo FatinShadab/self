@@ -20,18 +20,18 @@ SELF maintains two distinct, decoupled version tracks:
 - **Plugin API Specification (`1.1.0` in `VERSION` and `CORE_API_VERSION`):** Strict SemVer specification governing the public plugin interface, manifest schema, dynamic tool registration, lifecycle hooks, and custom slash commands. Plugins declare compatibility ranges against this specification (e.g. `core_api: ">=1.1.0,<2.0.0"`).
 
 ### What Has Been Verified
-- **Automated Offline Test Suites:** The repository includes harness and evaluation tests. The permission and plugin regression selection passed locally (37 tests). A full container test run has not been repeated for these changes.
+- **Automated Offline Test Suites:** `scripts/run-tests.sh` (or `run-tests.ps1`) builds the image and runs every suite listed under [Testing](#testing) in a container without network access.
 - **Deterministic Soak Suite:** Scenarios B1 through B10 run continuously for 60 to 200 cycles against a scripted provider and historical replay fixtures (`scripts/soak.ps1`), validating per-cycle invariants: daily token ledger accounting, bounded handoffs (≤ 6,000 characters), plan hygiene, header deduplication, and absence of tight spins.
-- **Static Documentation & Architecture Guards:** `scripts/check_architecture_docs.py` and `scripts/check_docs_claims.py` verify that all tool definitions (29 tools), events (142 events), state files (42 files), environment variables (44 vars), relative links, code symbols, and numerical claims match code ground truth.
+- **Static Documentation & Architecture Guards:** `scripts/check_architecture_docs.py` and `scripts/check_docs_claims.py` verify that all tool definitions (29 tools), events (141 events), state files (42 files), environment variables (44 vars), relative links, code symbols, and numerical claims match code ground truth.
 
 ### What Has NOT Been Verified
 - **No Live Multi-Cycle Run on Release Candidate 3:** No extended multi-cycle autonomous run has been executed or validated against live commercial LLM endpoints using the `core-v0.1.0-rc3` release candidate.
-- **Container Test Suite on Current Host:** The updated Docker image built successfully, but its full test suite has not been run in the container.
+- **PowerShell Scripts:** CI runs `run-tests.ps1`. The other `.ps1` scripts were last checked only by reading them.
 - **Unverified Provider Tiers:** Third-party provider free-tier quotas and rate limits remain unverified until verified by live research tools.
 
 ### Known Limitations
 1. **Advisory Plugin Draft Validation:** `python -m agent.plugins validate` performs static AST and schema linting. It is not an OS sandbox; dynamic Python patterns (`__import__`, `getattr`) can bypass static checks. Security relies strictly on human promotion, SHA-256 hash pinning, and container isolation.
-2. **Run Analysis Accounting Gaps:** `scripts/analyze-run.ps1` and `agent.reporting.run_analysis` inspect canonical `daily_token_budget.json` and `handoff_overflow.json`. However, due to event field naming mismatches between `token_spend` and `cycle_completed`, the analyzer reports 0 tokens per cycle, displays an unscaled default cap `20000000000000`, reports plan action as `omitted`, and analyzes only the first 30 cycles rather than the latest 30 (see Starter Issue 1).
+2. **Run Analysis Scope:** `scripts/analyze-run.ps1` and `agent.reporting.run_analysis` report the latest 30 cycles by default. Tokens spent between cycles, such as reflections and conversations, are listed separately because the log does not tie them to a cycle.
 3. **Default Root Container Privilege:** In the default profile, commands run as root inside the container namespace. Hard security depends on the container boundary (no host bind mounts beyond `./workspace` and read-only `./config`). For strict least-privilege operation, use the `hardened` profile.
 4. **Windows-Native Host Unsupported for Discovery:** `run_shell` is bash-only and filesystem tools run directly on the host filesystem. On Windows hosts, `run_shell` invokes the WSL bash bridge while file tools operate on the Windows host filesystem, causing split-environment discovery. Windows-native host execution is unsupported for autonomous discovery; Docker and WSL are the supported targets.
 
@@ -82,13 +82,13 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 # 3. Build container and execute bounded session
 docker compose build
-docker compose run --rm self --max-iterations 2 --token-budget 20000
+docker compose run --rm self --max-iterations 2
 ```
 
 *Required Environment Variable Names:*
 - `OLLAMA_API_KEY` or `ANTHROPIC_API_KEY` (primary provider keys; values are never written to logs)
 - `ANTHROPIC_MODEL` or `OLLAMA_MODEL` (model identifiers)
-- `SELF_MAX_TOKENS_PER_DAY` (hard daily token ceiling enforced by `DailyTokenLedger`)
+- `SELF_MAX_TOKENS_PER_DAY` (hard daily token ceiling enforced by `DailyTokenLedger`; the older `--token-budget` option is accepted but ignored)
 
 ---
 
@@ -181,10 +181,13 @@ self/
 ## Testing
 
 ### Suites and Verified Counts
-The codebase contains two isolated test suites:
-- **Agent Harness Suite (`agent/tests/`):** 353 collected tests covering all 12 harness packages, ContainerBody, SimBody, soak scenarios, and documentation guards.
-- **Hidden Eval Suite (`eval/tests/`):** 20 tests verifying evaluation harness mechanics, scenario scoring, and strict container isolation.
-- **Total Test Count:** 373 collected tests.
+`scripts/run-tests.sh` runs all of these in a container. `scripts/check_docs_claims.py` checks the counts.
+- `agent/tests/`: 418 tests of the 12 harness packages, both bodies, the soak scenarios and the documentation guards. The documentation guard tests run only on the host.
+- `agent/opencode/tests/`: 59 tests of delegation, sandboxing and provider status, against a fake OpenCode program.
+- `scripts/opencode/test_opencode.py`: 41 tests of the OpenCode installer.
+- Plugin tests: 14 tests of the two shipped plugins and the plugin template. The harness run includes the nine for the shipped plugins, so it reports 427.
+- `eval/tests/`: 23 tests of the evaluation harness, scenario scoring and container isolation.
+- Total: 555 tests.
 
 ### Deterministic Soak Testing
 The soak suite (`scripts/soak.ps1`) runs multi-cycle executions against a deterministic `ScriptedProvider` or historical replay fixture. It validates that state invariants (token budget accounting, bounded handoffs, plan hygiene, and spin-free daily pauses) hold across dozens of cycles. **What it does not prove:** Soak testing validates deterministic software invariants; it does not prove LLM reasoning quality or live API provider reliability.

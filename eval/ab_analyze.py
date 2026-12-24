@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         campaign = plan.get("campaign_id", "").split("-", 1)[0]
         rows = [row for row in rows if row.get("campaign", "full") == campaign
                 and row.get("plan_seed") == plan.get("plan_seed")]
-    calibration_files = sorted((HERE / "results").glob("*.json"))
+    calibration_files = sorted((HERE / "results").glob("[0-9]*T[0-9]*Z.json"))
     calibration = json.loads(calibration_files[-1].read_text(encoding="utf-8")) if calibration_files else None
     print(render(rows, calibration=calibration))
     return 0

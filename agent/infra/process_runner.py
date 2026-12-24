@@ -13,8 +13,12 @@ from typing import Any, Callable
 def run_process(argv: list[str], *, cwd: Path, timeout: float, cap: int,
                 env: dict[str, str] | None = None, stdin: str | None = None,
                 on_output: Callable[[str], None] | None = None,
-                on_complete: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
-    """Execute a bounded child process and capture its output."""
+                on_complete: Callable[[dict[str, Any]], None] | None = None,
+                stop_file: Path | None = None) -> dict[str, Any]:
+    """Execute a bounded child process and capture its output.
+
+    The process group is killed at the timeout, or as soon as *stop_file* exists.
+    """
     process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                start_new_session=True)
@@ -34,6 +38,7 @@ def run_process(argv: list[str], *, cwd: Path, timeout: float, cap: int,
     captured = bytearray()
     total = 0
     timed_out = False
+    stopped = False
     deadline = time.monotonic() + max(0.1, timeout)
 
     if os.name == "nt":
@@ -70,6 +75,10 @@ def run_process(argv: list[str], *, cwd: Path, timeout: float, cap: int,
                     timed_out = True
                     kill_group()
                     break
+                if stop_file is not None and stop_file.exists():
+                    stopped = True
+                    kill_group()
+                    break
                 for key, _ in selector.select(min(0.1, max(0, deadline - time.monotonic()))):
                     try:
                         chunk = os.read(key.fd, 8192)
@@ -93,7 +102,7 @@ def run_process(argv: list[str], *, cwd: Path, timeout: float, cap: int,
             process.stdout.close()
             process.wait(timeout=5)
     result = {"exit_code": process.returncode, "output": captured.decode("utf-8", errors="replace"),
-              "output_bytes": total, "truncated": total > cap, "timed_out": timed_out}
+              "output_bytes": total, "truncated": total > cap, "timed_out": timed_out, "stopped": stopped}
     if on_complete is not None:
         try:
             on_complete(result)

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.infra.file_lock import locked_file
+from agent.opencode.provider_status.storage import default_config_path
 from agent.opencode.provider_status import (
     BACKOFF_SCHEDULE,
     PROVIDER_ENV_VARS,
@@ -55,7 +56,7 @@ class OpencodeStatusTracker:
         self.config_path = (
             Path(config_path)
             if config_path
-            else self.workspace / "scripts" / "opencode" / "config.json"
+            else default_config_path(self.workspace)
         )
         self.runner_fn = runner_fn or subprocess.run
         self._ensure_initialized()

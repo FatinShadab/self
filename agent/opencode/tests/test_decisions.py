@@ -25,6 +25,7 @@ class TestBuildDecisionsAndLearning(unittest.TestCase):
 
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
+        os.chmod(self.tmpdir, 0o755)  # the unprivileged opencode user has to reach the sandbox
         self.workspace = Path(self.tmpdir) / "workspace"
         self.workspace.mkdir()
 

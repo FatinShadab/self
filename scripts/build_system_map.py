@@ -224,6 +224,8 @@ def get_events():
     events_map = {}
     for p in sorted(REPO_ROOT.glob("agent/**/*.py")):
         rel = p.relative_to(REPO_ROOT).as_posix()
+        if "/tests/" in rel:
+            continue  # Tests log events of their own
         try:
             tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         except Exception:

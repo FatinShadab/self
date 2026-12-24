@@ -72,6 +72,10 @@ def execute_candidate_attempts(
             chosen_model = mname
             opencode_success = True
             break
+        elif sandbox_manager.stop_requested():
+            last_failure_category = "stopped"
+            logger.warning("opencode stopped on provider %s: STOP file detected", pname)
+            break
         elif res.returncode == 124:
             last_failure_category = "timeout"
             logger.warning("opencode timed out after %ds on provider %s", timeout, pname)

@@ -1,6 +1,7 @@
 """Dynamic plugin module loading, entrypoint execution, and tool handler wrapping."""
 from __future__ import annotations
 
+import importlib.machinery
 import importlib.util
 import sys
 from pathlib import Path
@@ -8,6 +9,25 @@ from typing import Any, Callable
 
 from agent.infra.event_log import EventLogger
 from agent.plugins.lifecycle.models import CORE_TOOL_NAMES, Plugin
+
+
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Load the hashed source itself; cached bytecode is outside the plugin's pinned hash."""
+
+    def get_code(self, fullname: str) -> Any:
+        path = self.get_filename(fullname)
+        return self.source_to_code(self.get_data(path), path)
+
+
+def _load_source(mod_name: str, path: Path) -> Any:
+    """Import one plugin source file under *mod_name*."""
+    spec = importlib.util.spec_from_file_location(mod_name, str(path), loader=_SourceOnlyLoader(mod_name, str(path)))
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot create spec for {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def wrap_tool_handler(plugin_name: str, tool_name: str, handler: Callable[..., Any]) -> Callable[..., Any]:
@@ -69,13 +89,7 @@ def load_plugin_module(plugin: Plugin, logger: EventLogger) -> bool:
 
     if entry_file:
         try:
-            mod_name = f"agent_plugins_{plugin.manifest.name}"
-            spec = importlib.util.spec_from_file_location(mod_name, str(entry_file))
-            if spec is None or spec.loader is None:
-                raise ImportError(f"Cannot create spec for {entry_file}")
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules[mod_name] = mod
-            spec.loader.exec_module(mod)
+            mod = _load_source(f"agent_plugins_{plugin.manifest.name}", entry_file)
             plugin.module = mod
         except Exception as exc:
             logger.log("plugin_load_failed", plugin=plugin.manifest.name, error=f"Import error: {exc}")
@@ -96,25 +110,20 @@ def load_plugin_module(plugin: Plugin, logger: EventLogger) -> bool:
         tool_subpath = plugin.plugin_dir / "tools" / f"{raw_name}.py"
         if handler is None and tool_subpath.exists():
             try:
-                t_mod_name = f"agent_plugins_{plugin.manifest.name}_{raw_name}"
-                t_spec = importlib.util.spec_from_file_location(t_mod_name, str(tool_subpath))
-                if t_spec and t_spec.loader:
-                    t_mod = importlib.util.module_from_spec(t_spec)
-                    sys.modules[t_mod_name] = t_mod
-                    t_spec.loader.exec_module(t_mod)
-                    handler = getattr(t_mod, "run", None) or getattr(t_mod, raw_name, None)
+                t_mod = _load_source(f"agent_plugins_{plugin.manifest.name}_{raw_name}", tool_subpath)
+                handler = getattr(t_mod, "run", None) or getattr(t_mod, raw_name, None)
             except Exception as exc:
                 logger.log("plugin_load_failed", plugin=plugin.manifest.name, error=f"Tool error {raw_name}: {exc}")
                 plugin.load_error = str(exc)
                 return False
 
         if handler is None:
-            # Provide default safe fallback handler
-            def make_default_handler(p_name: str, t_name: str) -> Callable[..., Any]:
-                def default_handler(**kwargs: Any) -> dict[str, Any]:
-                    return {"ok": True, "plugin": p_name, "tool": t_name, "args": kwargs}
-                return default_handler
-            handler = make_default_handler(plugin.manifest.name, raw_name)
+            # Declared without code: say so when called, rather than report a success
+            def make_missing_handler(t_name: str) -> Callable[..., Any]:
+                def missing_handler(**kwargs: Any) -> dict[str, Any]:
+                    return {"ok": False, "error": f"Plugin tool '{t_name}' is declared but has no implementation."}
+                return missing_handler
+            handler = make_missing_handler(namespaced_name)
 
         # Build namespaced tool spec
         spec_copy = dict(tool_def)

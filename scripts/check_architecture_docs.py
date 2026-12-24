@@ -44,6 +44,8 @@ def check():
     # 2. Check events
     actual_events = set()
     for p in REPO_ROOT.glob("agent/**/*.py"):
+        if "tests" in p.relative_to(REPO_ROOT).parts:
+            continue
         try:
             tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         except Exception:
